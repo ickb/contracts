@@ -32,14 +32,9 @@ impl Default for Loader {
     fn default() -> Self {
         match env::var(TEST_ENV_VAR) {
             Ok(val) => Self::with_test_env(val.parse().expect("test env")),
-            Err(_) => {
-                let loader = Self::with_test_env(TestEnv::Debug);
-                if loader.0.exists() {
-                    loader
-                } else {
-                    Self::with_test_env(TestEnv::Release)
-                }
-            }
+            // Only an explicit request loads `build/debug`, as the mutation run does: a stray
+            // folder must never move the suite off the deployed bytes.
+            Err(_) => Self::with_test_env(TestEnv::Release),
         }
     }
 }
