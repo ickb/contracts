@@ -1,6 +1,6 @@
 # iCKB Contracts Security Review
 
-- **Review period:** 2026-05-01 to 2026-11-11. The review keeps evolving. The repository history records each revision.
+- **Review period:** 2026-05-01 to 2026-12-17. The review keeps evolving. The repository history records each revision.
 - **Reviewed contracts commit:** [`454cfa9`](https://github.com/ickb/contracts/tree/454cfa966052a621c4e8b67001718c29ee8191a2). This is the last commit that changed `scripts/contracts/**` or `scripts/Cargo.toml`.
 - **Executable test evidence:** the current `scripts/tests/**` suite in this repository state.
 - **Scope:** `iCKB Logic`, `Owned Owner`, `Limit Order` and the shared `utils` crate.
@@ -192,9 +192,9 @@ All amounts derive from one deposit block whose accumulated rate makes conversio
 
 ### Chain Replay
 
-All 646 committed mainnet transactions that touch the iCKB scripts, up to block 20,978,907, replay through the oracle and the node check with no violation. So do all 9,808 on testnet, up to block 23,022,391: testnet runs the same deployment, with the same script hashes. [The fetcher](scripts/tests/mainnet/src/main.rs) checks every re-encoded transaction and header hash against the RPC. It also stores every cell dep, dep group members included. [The replay test](scripts/tests/src/tests/fuzz/mainnet.rs) runs on its fixtures without network.
+All 656 committed mainnet transactions that touch the iCKB scripts, up to block 21,283,705, replay through the oracle and the node check with no violation. So do all 11,120 on testnet, up to block 23,418,698: testnet runs the same deployment, with the same script hashes. [The fetcher](scripts/tests/mainnet/src/main.rs) checks every re-encoded transaction and header hash against the RPC. It also stores every cell dep, dep group members included. [The replay test](scripts/tests/src/tests/fuzz/mainnet.rs) runs on its fixtures without network.
 
-The replay also executes each transaction: every script group, against the code cells the chain used. Since the chain accepted them, a rejection would mean the harness runs scripts differently from a node. All 10,454 pass, across the iCKB scripts, `xUDT`, `NervosDAO` and every user lock in them.
+The replay also executes each transaction: every script group, against the code cells the chain used. Since the chain accepted them, a rejection would mean the harness runs scripts differently from a node. All 11,776 pass, across the iCKB scripts, `xUDT`, `NervosDAO` and every user lock in them.
 
 ### Mutation Testing
 
@@ -223,7 +223,7 @@ The fuzz test alone, at its 100-case CI budget, catches 196 of the 229 caught mu
 
 The checks above don't show how much of the code on chain they run. A binary also holds code the compiler and the libraries add. So [the coverage tooling](scripts/tests/coverage/README.md) records every machine instruction the three deployed binaries execute during a run. It works on the deployed bytes themselves: the copies that carry function names equal them byte for byte in every loaded section.
 
-The record covers the default suite, 900,000 more fuzz cases (678,376 reached the scripts), two slices of the exhaustive search (77,203 transactions run) and the replay of both chains.
+The record covers the default suite, 900,000 more fuzz cases (678,376 reached the scripts), two slices of the exhaustive search (77,203 transactions run) and the replay of both chains up to mainnet block 20,978,907 and testnet block 23,022,391.
 
 It showed code that a transaction can reach and that no run had ever executed:
 

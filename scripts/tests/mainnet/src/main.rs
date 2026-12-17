@@ -449,6 +449,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [cmd, release, out, rest @ ..] = &args[..] else { panic!("usage: ickb-mainnet fetch|supply <release_dir> <out_dir> [rpc_url]") };
     let url = rest.first().map_or(RPC, String::as_str);
+    // Create it first: a fetch takes minutes of node calls before its first write.
+    std::fs::create_dir_all(out).unwrap_or_else(|e| panic!("create {out}: {e}"));
     match cmd.as_str() {
         "fetch" => fetch(release, out, url),
         "supply" => supply(release, out, url),

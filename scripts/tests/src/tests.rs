@@ -434,6 +434,15 @@ fn release_binary_hashes_match_deployment_references() {
         )
         .expect("byte32")
     );
+    // The iCKB token runs this xUDT by data1, so the suite pins its bytes too.
+    assert_eq!(
+        CellOutput::calc_data_hash(&load_binary("xudt")),
+        Byte32::from_slice(
+            &hex::decode("50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95")
+                .expect("xudt deployment hash"),
+        )
+        .expect("byte32")
+    );
 }
 
 #[test]
