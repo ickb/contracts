@@ -52,6 +52,12 @@ fn filler_headers(count: u64) -> Vec<HeaderView> {
     (0..count).map(|i| gen_header(1_600 + i, GENESIS_AR, 35, 1000, 1000)).collect()
 }
 
+/// The block of the k-th deposit of `withdrawal` and `claim`, each with its own rate. It is one the
+/// fuzzer's claim uses, which CLAIM_SINCE satisfies.
+fn pool_deposit_block(k: u32) -> HeaderView {
+    gen_header(1_554 + u64::from(k), GENESIS_AR + u64::from(k), 35, 1000, 1000)
+}
+
 /// One withdrawal of `pairs` pool deposits of the largest amount, each from its own block, with
 /// `fillers` header deps placed before theirs. All iCKB comes from one xUDT input and no change
 /// output is needed, so 32 pairs fill exactly the 64 outputs.
@@ -59,10 +65,9 @@ fn withdrawal(env: &Env, pairs: u32, fillers: u64) -> TxSpec {
     let mut spec = TxSpec { header_deps: filler_headers(fillers), ..Default::default() };
     let mut value = 0;
     for k in 0..pairs {
-        let ar = GENESIS_AR + u64::from(k);
-        let header = gen_header(1_000 + u64::from(k), ar, 35, 1000, 1000);
+        let header = pool_deposit_block(k);
         let cell = deposit(env, &env.ickb, MAX_DEPOSIT, vec![0; 8]);
-        value += soft_capped_ickb(MAX_DEPOSIT, ar);
+        value += soft_capped_ickb(MAX_DEPOSIT, GENESIS_AR + u64::from(k));
         let request = Cell { lock: env.owned_owner.clone(), data: header.number().to_le_bytes().to_vec(), ..cell.clone() };
         spec.inputs.push(input(cell, point(1, k), Some(&header)));
         spec.outputs.insert(k as usize, Out::from(request));
@@ -81,13 +86,12 @@ pub(super) fn claim(env: &Env, pairs: u32, fillers: u64) -> TxSpec {
     let mut spec = TxSpec { header_deps: vec![withdraw_header.clone()], ..Default::default() };
     let mut claimed = 0;
     for k in 0..pairs {
-        // The deposit blocks the fuzzer's claim uses, which CLAIM_SINCE satisfies.
-        let number = 1_554 + u64::from(k);
-        let request = deposit(env, &env.owned_owner, MAX_DEPOSIT, number.to_le_bytes().to_vec());
-        claimed += dao_maximum_withdraw_capacity(&request.output(), 8, GENESIS_AR, SYNTHETIC_WITHDRAW_AR);
+        let header = pool_deposit_block(k);
+        let request = deposit(env, &env.owned_owner, MAX_DEPOSIT, header.number().to_le_bytes().to_vec());
+        claimed += dao_maximum_withdraw_capacity(&request.output(), 8, GENESIS_AR + u64::from(k), SYNTHETIC_WITHDRAW_AR);
         let owner = env.owner(-(pairs as i32));
         claimed += owner.capacity;
-        spec.header_deps.push(gen_header(number, GENESIS_AR, 35, 1000, 1000));
+        spec.header_deps.push(header);
         let witness = header_dep_index_witness(spec.header_deps.len() as u64 - 1);
         spec.inputs.push(In { since: CLAIM_SINCE, witness, ..input(request, point(3, k), Some(&withdraw_header)) });
         spec.inputs.push(input(owner, point(3, pairs + k), Some(&withdraw_header)));
@@ -97,12 +101,21 @@ pub(super) fn claim(env: &Env, pairs: u32, fillers: u64) -> TxSpec {
     spec
 }
 
+// The claim spends the very outputs of the withdrawal, at their out points.
 #[test]
 fn largest_withdrawal_and_its_claim_each_fit_one_block() {
     let mut context = Context::default();
     let env = Env::new(&mut context);
-    let withdraw = commit(&mut context, withdrawal(&env, MAX_WITHDRAWAL_PAIRS, 0));
-    let claim = commit(&mut context, claim(&env, MAX_WITHDRAWAL_PAIRS, 0));
+    let phase1 = withdrawal(&env, MAX_WITHDRAWAL_PAIRS, 0);
+    let withdraw = commit(&mut context, phase1.clone());
+    let tx_hash = phase1.build(&mut context).hash();
+    let mut phase2 = claim(&env, MAX_WITHDRAWAL_PAIRS, 0);
+    for input in &mut phase2.inputs {
+        let index: u32 = input.out_point.index().unpack();
+        input.cell = phase1.outputs[index as usize].cell.clone();
+        input.out_point = OutPoint::new(tx_hash.clone(), index);
+    }
+    let claim = commit(&mut context, phase2);
     eprintln!("{MAX_WITHDRAWAL_PAIRS} pairs: withdrawal {withdraw} cycles, claim {claim} cycles");
 }
 
