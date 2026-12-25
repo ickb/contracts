@@ -1,6 +1,6 @@
 # iCKB Contracts Security Review
 
-- **Review period:** 2026-05-01 to 2026-12-17. The review keeps evolving. The repository history records each revision.
+- **Review period:** 2026-05-01 to 2026-12-25. The review keeps evolving. The repository history records each revision.
 - **Reviewed contracts commit:** [`454cfa9`](https://github.com/ickb/contracts/tree/454cfa966052a621c4e8b67001718c29ee8191a2). This is the last commit that changed `scripts/contracts/**` or `scripts/Cargo.toml`.
 - **Executable test evidence:** the current `scripts/tests/**` suite in this repository state.
 - **Scope:** `iCKB Logic`, `Owned Owner`, `Limit Order` and the shared `utils` crate.
@@ -183,9 +183,9 @@ All amounts derive from one deposit block whose accumulated rate makes conversio
 
 ### Chain Replay
 
-All 656 committed mainnet transactions that touch the iCKB scripts, up to block 21,283,705, replay through the oracle and the node check with no violation. So do all 11,120 on testnet, up to block 23,418,698: testnet runs the same deployment, with the same script hashes. [The fetcher](scripts/tests/mainnet/src/main.rs) checks every re-encoded transaction and header hash against the RPC. It also stores every cell dep, dep group members included. [The replay test](scripts/tests/src/tests/fuzz/mainnet.rs) runs on its fixtures without network.
+All 656 committed mainnet transactions that touch the iCKB scripts, up to block 21,346,347, replay through the oracle and the node check with no violation. So do all 11,215 on testnet, up to block 23,497,673: testnet runs the same deployment, with the same script hashes. [The fetcher](scripts/tests/mainnet/src/main.rs) checks every re-encoded transaction and header hash against the RPC. It also stores every cell dep, dep group members included. [The replay test](scripts/tests/src/tests/fuzz/mainnet.rs) runs on its fixtures without network.
 
-The replay also executes each transaction: every script group, against the code cells the chain used. Since the chain accepted them, a rejection would mean the harness runs scripts differently from a node. All 11,776 pass, across the iCKB scripts, `xUDT`, `NervosDAO` and every user lock in them.
+The replay also executes every script group of each transaction, against the code cells the chain used and under the consensus rules of its own block. All 11,871 pass and take exactly the cycles a node recorded for them, across the iCKB scripts, `xUDT`, `NervosDAO` and every user lock. So the harness runs scripts as the chain does. They all pass under the rules of today too, where scripts referenced by `type` run on a newer VM.
 
 ### Mutation Testing
 
@@ -461,13 +461,13 @@ The invariants are per transaction. They also bound the whole chain. Let the poo
 
 `P` starts at zero. So whenever every transaction keeps the per-transaction rules (exactly what the checks above test), `supply + receipts <= deposits` holds on every chain state. A chain reorganization can't break this either (scenario 6E, [whitepaper#15](https://github.com/ickb/whitepaper/issues/15)). A transaction can only enter the chain if every block in its `header_deps` is already in the chain ([RFC 0022](https://github.com/nervosnetwork/rfcs/blob/4b502ffcb02fc7019e0dd4b5f866b5f09819cfbe/rfcs/0022-transaction-structure/0022-transaction-structure.md#header-deps)). So a reorged-out deposit leaves neither a live cell nor a usable header behind.
 
-The live figures match. At mainnet block 20,894,738, live pool deposits are worth exactly the live iCKB supply plus the value of the unredeemed receipts, to the last of the 8 iCKB decimals:
+The live figures match. At mainnet block 21,345,698, live pool deposits are worth exactly the live iCKB supply plus the value of the unredeemed receipts, to the last of the 8 iCKB decimals:
 
-- iCKB supply: 2,199,999.91970001 iCKB over 40 xUDT cells
+- iCKB supply: 2,399,999.91465481 iCKB over 41 xUDT cells
 - unredeemed receipts: 199,999.99299601 iCKB over 2 cells
-- pool deposits: 2,399,999.91269602 iCKB over 24 cells
+- pool deposits: 2,599,999.90765082 iCKB over 26 cells
 
-On testnet at block 22,933,531 the deposit side is higher by exactly 10 iCKB. Receiptless deposits and burned iCKB can only push the deposit side higher. So `supply + receipts <= deposits` is the identity worth monitoring.
+On testnet at block 23,496,887 the deposit side is higher by exactly 10 iCKB, which [one transfer](https://testnet.explorer.nervos.org/transaction/0x1d5d269ceff04790f8c97d738826c77b08f4e754888525fa52705bc7dc5ae5c0) burned. Receiptless deposits and burned iCKB can only push the deposit side higher. So `supply + receipts <= deposits` is the identity worth monitoring.
 
 ## Liveness
 
