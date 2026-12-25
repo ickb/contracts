@@ -11,21 +11,21 @@ fn crosswired(env: &Env, user1_lock: &Script, user2_lock: &Script, amount1: u64,
     spec
 }
 
-// Even with weak locks, some crosswired layouts are still stopped by the DAO's same-index withdrawal rules before any later claim can rotate.
+// The DAO refuses a layout whose second request left the index of its deposit, whether its owner cells cross or not. So its index rule is no protection against crossed owners: the aligned batch below passes.
 #[test]
-fn crosswired_batch_is_blocked_by_dao_index_rules() {
+fn dao_refuses_a_request_off_its_deposits_index_whatever_its_owner() {
     let mut context = Context::default();
     let env = Env::new(&mut context);
-    let user1_lock = named_always_success_lock(&mut context, b"user1");
-    let user2_lock = named_always_success_lock(&mut context, b"user2");
-    let mut spec = withdrawals(&env, &[1_000 * CKB, 1_100 * CKB]);
-    spec.inputs.push(In::new(env.udt(u128::from(2_100 * CKB)).under(&user1_lock)));
-    spec.inputs.push(env.funding_input());
-    spec.outputs.insert(1, env.owner(1).under(&user1_lock).into());
-    spec.outputs.push(env.owner(-3).under(&user2_lock).into());
-    let tx = spec.build(&mut context);
-    // The node's DAO rule pairs a request with the deposit at its index, the same rule under test.
-    assert_script_error(context.verify_where_node_also_rejects(&tx, MAX_CYCLES, "The DAO output data at index 2").unwrap_err(), ERROR_DAO_INVALID_WITHDRAWING_CELL);
+    for (first_owner, last_owner) in [(1, -3), (-1, -1)] {
+        let mut spec = withdrawals(&env, &[1_000 * CKB, 1_100 * CKB]);
+        spec.inputs.push(In::new(env.udt(u128::from(2_100 * CKB))));
+        spec.inputs.push(env.funding_input());
+        spec.outputs.insert(1, env.owner(first_owner).into());
+        spec.outputs.push(env.owner(last_owner).into());
+        let tx = spec.build(&mut context);
+        // The node's DAO rule pairs a request with the deposit at its index, the same rule under test.
+        assert_script_error(context.verify_where_node_also_rejects(&tx, MAX_CYCLES, "The DAO output data at index 2").unwrap_err(), ERROR_DAO_INVALID_WITHDRAWING_CELL);
+    }
 }
 
 // This two-way batch keeps DAO index rules satisfied, so weak phase 1 input locks are enough to rotate later claim ownership.
