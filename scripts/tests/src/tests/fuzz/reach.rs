@@ -370,6 +370,26 @@ fn own_code_with_args_is_refused_however_long_the_args() {
     }
 }
 
+// Under hash type `data` the same code runs on the first VM version, where these binaries jump to a wrong address at their first call. The scripts let a cell locked that way be created, since they only check output locks of their own hash type, but nothing can spend it.
+#[test]
+fn the_same_code_by_hash_type_data_never_runs() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    for script in [&env.ickb, &env.limit_order, &env.owned_owner] {
+        let by_data = script.clone().as_builder().hash_type(ScriptHashType::Data).build();
+        for spec in each_script_runs(&env) {
+            commit(&mut context, with_output_lock(spec, &by_data));
+        }
+        let locked = funded(&env, [In::new(plain(&by_data, 0).sized())], []);
+        let typed = funded(&env, [], [Cell { type_: Some(by_data), ..env.plain(0) }.sized()]);
+        for mut spec in [locked, typed] {
+            assert!(spec.balance());
+            let err = spec.verify(&mut context).expect_err("the first VM version can't run it").to_string();
+            assert!(err.contains("VM Internal Error"), "{err}");
+        }
+    }
+}
+
 const EDGES_64: [u64; 10] = [1, 2, 3, (1 << 32) - 1, 1 << 32, (1 << 32) + 1, (1 << 63) - 1, 1 << 63, u64::MAX - 1, u64::MAX];
 const EDGES_128: [u128; 8] = [0, 1, (1 << 64) - 1, 1 << 64, (1 << 64) + 1, 1 << 127, (1 << 127) + 1, u128::MAX];
 
