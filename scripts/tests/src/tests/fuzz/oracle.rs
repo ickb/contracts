@@ -399,44 +399,62 @@ fn value(o: &Order, ckb_mul: u128, udt_mul: u128) -> U256 {
 }
 
 // Positive control: every clean run above is only as strong as the oracle's ability to report a
-// break. Each transaction here breaks one invariant and is never verified, only checked.
+// break. Each transaction here breaks one main rule, most by a single unit, and must be reported for it.
+// The exact twins of the balances and fills must come out clean. None is verified, only checked.
 #[test]
-fn oracle_flags_one_break_per_invariant() {
+fn oracle_flags_a_break_of_each_main_rule() {
     let mut context = Context::default();
     let env = Env::new(&mut context);
-    let plain = |lock: &Script, capacity: u64| Cell { capacity, lock: lock.clone(), type_: None, data: vec![] };
-    let input = |n: u8, cell: Cell| In {
-        cell,
-        out_point: OutPoint::new([n; 32].pack(), 0),
-        header: None,
-        since: 0,
-        witness: Bytes::new(),
+    let header = gen_header(1_554, GENESIS_AR, 35, 1000, 1000);
+    let amount = 1_000 * CKB;
+    let deposit = env.deposit(&env.ickb, amount);
+    let request = Cell { lock: env.owned_owner.clone(), data: withdrawal_request_data(1_554).to_vec(), ..deposit.clone() };
+    let spec = |inputs: Vec<In>, outputs: Vec<Cell>, header_deps: Vec<HeaderView>| TxSpec { inputs, outputs: outputs.into_iter().map(Out::from).collect(), header_deps };
+    let plain = || In::new(env.plain(3_000 * CKB));
+
+    let redeem = |minted: u64| spec(vec![In::new(env.receipt(1, amount)).in_block(&header), plain()], vec![env.udt(u128::from(minted))], vec![header.clone()]);
+    let withdraw = |burned: u64, header_deps| {
+        let inputs = vec![In::new(deposit.clone()).in_block(&header), In::new(env.udt(u128::from(burned)))];
+        spec(inputs, vec![request.clone(), env.owner(-1)], header_deps)
     };
-    let output = |cell: Cell| Out { cell, change: false };
-    let udt = Cell { capacity: 200 * CKB, lock: env.user.clone(), type_: Some(env.xudt.clone()), data: udt_data(1).to_vec() };
-    let deposit = Cell {
-        capacity: deposit_capacity(&env.ickb, &env.dao, 8, 1_000 * CKB),
-        lock: env.ickb.clone(),
-        type_: Some(env.dao.clone()),
-        data: vec![0; 8],
-    };
-    let receipt = Cell { capacity: 200 * CKB, lock: env.user.clone(), type_: Some(env.ickb.clone()), data: receipt_data(2, 1_000 * CKB).to_vec() };
-    let owner = Cell { capacity: 200 * CKB, lock: env.user.clone(), type_: Some(env.owned_owner.clone()), data: 1i32.to_le_bytes().to_vec() };
-    let master = OutPoint::new([9; 32].pack(), 1);
-    let order = |capacity: u64| Cell {
+    let order = |capacity: u64, udt: u128, ckb_to_udt: (u64, u64), udt_to_ckb: (u64, u64), log: u8| Cell {
         capacity,
         lock: env.limit_order.clone(),
         type_: Some(env.helper.clone()),
-        data: order_data_match(100, &master, (1, 1)).to_vec(),
+        data: order_data_custom(udt, 1, [9; 32], 1u32.to_le_bytes(), ckb_to_udt, udt_to_ckb, log).to_vec(),
     };
-    let cases = [
-        ("iCKB from nothing", vec![input(1, plain(&env.user, 1_000 * CKB))], vec![output(udt)]),
-        ("receipt for two deposits, one created", vec![input(2, plain(&env.user, 3_000 * CKB))], vec![output(deposit), output(receipt)]),
-        ("owner without its owned cell", vec![input(3, plain(&env.user, 1_000 * CKB))], vec![output(owner)]),
-        ("order continuation losing CKB", vec![input(4, order(3_000 * CKB))], vec![output(order(2_000 * CKB))]),
+    let sell_ckb = |capacity, udt, log| order(capacity, udt, (1, 1), (0, 0), log);
+    let sell_udt = |capacity, udt| order(capacity, udt, (0, 0), (1, 1), 0);
+    let fill = |from: Cell, to: Vec<Cell>| spec(vec![In::new(from)], to, vec![]);
+    let bought = u128::from(1_000 * CKB);
+
+    let clean = [
+        redeem(amount),
+        withdraw(amount, vec![header.clone()]),
+        fill(sell_ckb(3_000 * CKB, 0, 0), vec![sell_ckb(2_000 * CKB, bought, 0)]),
+        fill(sell_udt(1_000 * CKB, bought), vec![sell_udt(2_000 * CKB, 0)]),
     ];
-    for (name, inputs, outputs) in cases {
-        let tx = TxSpec { inputs, outputs, header_deps: vec![] }.build(&mut context);
-        assert!(!check_invariants(&context, &tx).is_empty(), "oracle missed: {name}");
+    for spec in clean {
+        let tx = spec.build(&mut context);
+        assert_eq!(check_invariants(&context, &tx), Vec::<String>::new());
+    }
+
+    let broken = [
+        ("without ickb_logic running", spec(vec![plain()], vec![env.udt(1)], vec![])),
+        ("iCKB not conserved", redeem(amount + 1)),
+        ("iCKB not conserved", withdraw(amount - 1, vec![header.clone()])),
+        ("without its block header", withdraw(amount, vec![])),
+        ("against receipts for 2", spec(vec![plain()], vec![deposit.clone(), env.receipt(2, amount)], vec![])),
+        ("0 owned and 1 owner", spec(vec![plain()], vec![env.owner(1)], vec![])),
+        ("CKB->UDT value decreased", fill(sell_ckb(3_000 * CKB, 0, 0), vec![sell_ckb(2_000 * CKB, bought - 1, 0)])),
+        ("UDT->CKB value decreased", fill(sell_udt(1_000 * CKB, bought), vec![sell_udt(2_000 * CKB - 1, 0)])),
+        ("below minimum", fill(sell_ckb(3_000 * CKB, 0, 40), vec![sell_ckb(2_000 * CKB, bought, 40)])),
+        ("info changed", fill(sell_ckb(3_000 * CKB, 0, 0), vec![sell_ckb(2_000 * CKB, bought, 1)])),
+        ("shared by several", fill(sell_ckb(3_000 * CKB, 0, 0), vec![sell_ckb(1_500 * CKB, 0, 0); 2])),
+    ];
+    for (reported, spec) in broken {
+        let tx = spec.build(&mut context);
+        let violations = check_invariants(&context, &tx);
+        assert!(violations.iter().any(|v| v.contains(reported)), "expected {reported:?}: {violations:?}");
     }
 }
