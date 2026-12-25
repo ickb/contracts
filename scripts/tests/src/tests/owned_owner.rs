@@ -3,6 +3,7 @@ use ckb_testtool::ckb_types::core::HeaderView;
 
 mod claim_limits;
 mod dao_crosswiring;
+mod dao_rules;
 mod foreign_dao_wrapping;
 mod foreign_owner_lock_boundaries;
 mod live_claim_rotation;
