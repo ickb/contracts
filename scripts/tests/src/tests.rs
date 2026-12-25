@@ -359,6 +359,7 @@ const ERROR_OWNED_OWNER_NOT_WITHDRAW_REQUEST: i8 = 6;
 const ERROR_OWNED_OWNER_SCRIPT_MISUSE: i8 = 7;
 const ERROR_OWNED_OWNER_MISMATCH: i8 = 8;
 const ERROR_XUDT_AMOUNT: i8 = -52;
+const ERROR_XUDT_TOO_MANY_LOCK: i8 = 56;
 const ERROR_SECP256K1_BLAKE160_SIGHASH_ALL: i8 = -31;
 
 fn assert_script_error(err: Error, err_code: i8) {
