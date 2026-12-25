@@ -124,3 +124,24 @@ fn withdrawal_applies_soft_cap_discount_above_boundary() {
     spec.verify(&mut context)
         .expect("withdrawal should require the soft-capped iCKB amount above the 100k boundary");
 }
+
+// Scenario: a holder of 99,900 iCKB, 100 short of the only pool deposit, leaves alone by depositing the least a deposit allows, 1,000 CKB, and burning its receipt too.
+// Expectation: the withdrawal passes and gives back 900 iCKB, which can't take that new deposit: it costs its full 1,000.
+#[test]
+fn leaving_alone_can_keep_less_ickb_than_the_smallest_deposit_costs() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    let burn = |held: u64, deposit: u64| {
+        let mut spec = withdrawals(&env, &[deposit * CKB]);
+        spec.inputs.extend([In::new(env.udt(u128::from(held * CKB))), env.funding_input()]);
+        spec.outputs.push(env.owner(-1).into());
+        spec
+    };
+    let mut exit = burn(99_900, 100_000);
+    exit.inputs.push(In::new(env.receipt(1, 1_000 * CKB)).in_block(&deposit_header(1554)));
+    exit.outputs.push(env.udt(u128::from(900 * CKB)).into());
+    exit.verify(&mut context).expect("iCKB and a receipt together take the deposit");
+
+    burn(900, 1_000).fail(&mut context, ERROR_AMOUNT_MISMATCH);
+    burn(1_000, 1_000).verify(&mut context).expect("the full 1,000 iCKB takes the smallest deposit");
+}
