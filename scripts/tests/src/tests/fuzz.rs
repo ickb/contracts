@@ -249,8 +249,8 @@ fn fuzz_accepted_transactions_keep_protocol_invariants() {
         println!("  {script} error codes never reached: {unreached:?}");
     }
     // Health check: a fixture change that leaves the fuzzer running but checking nothing fails here.
-    // Every segment kind must verify unmutated and be rejected once mutated, and some mutated
-    // transactions must reach the oracle.
+    // For every segment kind, transactions that hold it must verify unmutated and some must be rejected
+    // once mutated, there or in another segment. Some mutated transactions must reach the oracle.
     for kind in SEGMENT_KINDS {
         let [base, _, rejected] = stats.kinds.get(kind).copied().unwrap_or_default();
         assert!(base > 0 && rejected > 0, "segment {kind}: {base} unmutated accepted, {rejected} mutated rejected");
