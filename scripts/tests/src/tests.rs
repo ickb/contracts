@@ -12,7 +12,8 @@ use ckb_testtool::ckb_types::{
 use ckb_chain_spec::{consensus::Consensus, ChainSpec};
 use ckb_dao::DaoCalculator;
 use ckb_resource::Resource;
-use ckb_testtool::ckb_types::core::cell::{CellMetaBuilder, ResolvedTransaction};
+use ckb_testtool::ckb_types::core::cell::{CellMeta, CellMetaBuilder, CellProvider, CellStatus, HeaderChecker, ResolvedTransaction};
+use ckb_testtool::ckb_types::core::error::OutPointError;
 use ckb_testtool::ckb_types::core::Capacity;
 use ckb_testtool::context::Context;
 use ckb_traits::CellDataProvider;
@@ -51,13 +52,15 @@ trait VerifyRealistic {
 /// type hash, the DAO lock-size start block and the active hardforks all come from there.
 fn mainnet() -> Arc<Consensus> {
     static MAINNET: OnceLock<Arc<Consensus>> = OnceLock::new();
-    Arc::clone(MAINNET.get_or_init(|| {
-        let spec = ChainSpec::load_from(&Resource::bundled("specs/mainnet.toml".to_string())).expect("mainnet spec");
-        Arc::new(spec.build_consensus().expect("mainnet consensus"))
-    }))
+    Arc::clone(MAINNET.get_or_init(|| bundled_consensus("specs/mainnet.toml")))
 }
 
-/// `DaoScriptSizeVerifier` takes its loader by value; this lends it the context.
+fn bundled_consensus(spec: &str) -> Arc<Consensus> {
+    let spec = ChainSpec::load_from(&Resource::bundled(spec.to_string())).expect("bundled spec");
+    Arc::new(spec.build_consensus().expect("bundled consensus"))
+}
+
+/// Lends the context to the node code that takes its loader by value or resolves cells through it.
 struct Loaded<'a>(&'a Context);
 
 impl CellDataProvider for Loaded<'_> {
@@ -67,6 +70,28 @@ impl CellDataProvider for Loaded<'_> {
 
     fn get_cell_data_hash(&self, out_point: &OutPoint) -> Option<Byte32> {
         self.0.get_cell_data_hash(out_point)
+    }
+}
+
+/// A live cell as the node resolves it, with its block when it has one.
+fn cell_meta(context: &Context, out_point: &OutPoint, cell: &CellOutput, data: &Bytes) -> CellMeta {
+    let mut meta = CellMetaBuilder::from_cell_output(cell.clone(), data.clone()).out_point(out_point.clone());
+    if let Some(info) = context.transaction_infos.get(out_point) {
+        meta = meta.transaction_info(info.clone());
+    }
+    meta.build()
+}
+
+impl CellProvider for Loaded<'_> {
+    fn cell(&self, out_point: &OutPoint, _eager_load: bool) -> CellStatus {
+        let Some((cell, data)) = self.0.cells.get(out_point) else { return CellStatus::Unknown };
+        CellStatus::live_cell(cell_meta(self.0, out_point, cell, data))
+    }
+}
+
+impl HeaderChecker for Loaded<'_> {
+    fn check_valid(&self, block_hash: &Byte32) -> Result<(), OutPointError> {
+        self.0.headers.contains_key(block_hash).then_some(()).ok_or_else(|| OutPointError::InvalidHeader(block_hash.clone()))
     }
 }
 
@@ -108,11 +133,7 @@ impl VerifyRealistic for Context {
             if cell.is_lack_of_capacity(Capacity::bytes(data.len()).expect("data length")).expect("occupied capacity") {
                 return Some(format!("input {index} holds less than its occupied capacity"));
             }
-            let mut meta = CellMetaBuilder::from_cell_output(cell.clone(), data.clone()).out_point(out_point.clone());
-            if let Some(info) = self.transaction_infos.get(&out_point) {
-                meta = meta.transaction_info(info.clone());
-            }
-            inputs.push(meta.build());
+            inputs.push(cell_meta(self, &out_point, cell, data));
         }
         // The node's resolver rejects a transaction that spends one cell twice.
         let mut spent: Vec<_> = inputs.iter().map(|meta| meta.out_point.clone()).collect();

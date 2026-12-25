@@ -6,7 +6,7 @@ What the suite holds:
 
 - **Scenarios:** hand-written tests per script, with every attack and boundary case the [security review](../../ICKB-Audit-Report.md) cites.
 - **Fuzzing:** a structured fuzzer, an exhaustive search over small transactions, plus liveness tests for the most extreme states a user can reach.
-- **Chain replay:** every iCKB transaction committed on mainnet / testnet, run again against the code cells the chain used.
+- **Chain replay:** every iCKB transaction committed on mainnet / testnet, run again against the code cells the chain used, under the rules of its own block. Each has to take exactly the cycles the node recorded.
 - **Unreached code:** tests for the machine code nothing else runs, found by tracing [instruction coverage](coverage/README.md).
 - **Golden vectors:** the values the iCKB stack checks its own logic against, from [`../vector-gen`](../vector-gen/README.md).
 

@@ -8,7 +8,9 @@
 //! <out_dir>/raw.json with every RPC answer it used, and <out_dir>/meta.json. Every fetched transaction
 //! and header is re-serialized here and its hash checked against the RPC hash, so the molecule encoding
 //! is proven before it reaches the fixture. The fixtures carry every cell dep too, dep group members
-//! included, so the replay can execute each transaction's scripts on the code cells the chain used.
+//! included, so the replay can execute each transaction's scripts on the code cells the chain used,
+//! plus the chain's genesis hash, each transaction's own block header and the cycles the node
+//! recorded, so it runs them under the consensus of their block and compares the cycles.
 //! Needs curl, sha256sum and date.
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +19,9 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-const RPC: &str = "https://mainnet.ckb.dev/rpc";
+/// A node that recorded the cycles of old blocks too: some public nodes report 0 for them. For
+/// testnet: https://testnet.ckbapp.dev/
+const RPC: &str = "https://mainnet.ckbapp.dev/";
 const XUDT_CODE_HASH: &str = "0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95";
 const DAO_CODE_HASH: &str = "0x82d76d1b75fe2fd9a27dfbaa65a039221a380d76c926f378d3f81cf3e7e13f2e";
 const PAGE: u64 = 1000;
@@ -326,6 +330,8 @@ fn fetch(release: &str, out: &str, url: &str) {
     for r in txs.values() {
         header_hashes.extend(list(&r["transaction"]["header_deps"]).iter().map(|x| text(x).to_string()));
     }
+    // A transaction's own block gives the epoch that selects the VM version.
+    header_hashes.extend(txs.values().map(|r| text(&r["tx_status"]["block_hash"]).to_string()));
     header_hashes.extend(inputs().map(|i| text(&prevs[text(&i["previous_output"]["tx_hash"])]["tx_status"]["block_hash"]).to_string()));
     let headers: Map<String, Value> = rpc
         .many(header_hashes.iter().map(|x| ("get_header", json!([x]))).collect())
@@ -339,7 +345,9 @@ fn fetch(release: &str, out: &str, url: &str) {
     for r in order {
         let t = &r["transaction"];
         let tx_roles: Vec<&str> = roles[text(&t["hash"])].iter().map(String::as_str).collect();
-        lines.push(format!("tx {} {} {} {}", text(&t["hash"]), text(&r["tx_status"]["block_hash"]), tx_roles.join(" "), hex(&tx_bytes(t))));
+        // Some nodes report 0 cycles for old blocks, or none.
+        let cycles = if r["cycles"].is_null() { 0 } else { int(&r["cycles"]) };
+        lines.push(format!("tx {} {} {cycles} {} {}", text(&t["hash"]), text(&r["tx_status"]["block_hash"]), tx_roles.join(" "), hex(&tx_bytes(t))));
         for i in list(&t["inputs"]) {
             let p = &i["previous_output"];
             let pr = &prevs[text(&p["tx_hash"])];
@@ -355,7 +363,8 @@ fn fetch(release: &str, out: &str, url: &str) {
     let head_lines = header_hashes.iter().map(|x| format!("header {}", hex(&header_bytes(&headers[x]))));
     let meta_s: Map<String, Value> = s.iter().map(|(k, v)| (k.clone(), json!(script_hash(v)))).collect();
     let first = format!("scripts {}", ["ickb_logic", "ickb_xudt", "owned_owner", "limit_order", "dao"].map(|k| text(&meta_s[k]).to_string()).join(" "));
-    let fixtures: String = [first].into_iter().chain(dep_lines.iter().cloned()).chain(head_lines).chain(lines).map(|l| l + "\n").collect();
+    let chain = format!("chain {}", text(&rpc.call("get_block_hash", json!(["0x0"]))));
+    let fixtures: String = [first, chain].into_iter().chain(dep_lines.iter().cloned()).chain(head_lines).chain(lines).map(|l| l + "\n").collect();
     write(format!("{out}/fixtures.txt"), fixtures.as_bytes());
     let only_prevs: Map<String, Value> = prevs.into_iter().filter(|(k, _)| !txs.contains_key(k)).collect();
     let raw = json!({"txs": txs, "prevs": only_prevs, "deps": dep_txs, "headers": headers});
