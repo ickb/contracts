@@ -154,3 +154,21 @@ fn ckb_to_udt_terminal_full_fill_passes_at_occupied_capacity() {
     .verify(&mut context)
     .expect("a terminal full fill at exact occupied capacity should verify");
 }
+
+// Fill an order that has the same price both ways, then undo the fill: anyone can move it back and forth, each time to a new out point, for the transaction fees alone. Undoing it one shannon short is refused.
+#[test]
+fn an_order_with_one_price_both_ways_moves_back_and_forth_for_free() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    let start = env.order_unused(1_000 * CKB, ckb_to_udt(0, (1, 1)));
+    let moved = env.order_unused(900 * CKB, ckb_to_udt(u128::from(100 * CKB), (1, 1)));
+    let step = |from: &Cell, to: &Cell, paid: u64, taken: u64| TxSpec {
+        inputs: vec![In::new(from.clone()), In::new(env.plain(paid))],
+        outputs: vec![to.clone().into(), env.plain(taken).into()],
+        ..Default::default()
+    };
+    step(&start, &moved, 100 * CKB, 200 * CKB).verify(&mut context).expect("CKB to UDT at the price of the order");
+    step(&moved, &start, 200 * CKB, 100 * CKB).verify(&mut context).expect("UDT to CKB at the same price");
+    let short = Cell { capacity: start.capacity - 1, ..start };
+    step(&moved, &short, 200 * CKB, 100 * CKB + 1).fail(&mut context, ERROR_LIMIT_ORDER_DECREASING_VALUE);
+}
