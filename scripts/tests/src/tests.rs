@@ -116,7 +116,10 @@ impl VerifyRealistic for Context {
     fn verify_where_node_also_rejects(&self, tx: &TransactionView, max_cycles: u64, node_rule: &str) -> Result<u64, Error> {
         let rejection = self.node_rejection(tx).expect("the node accepts this transaction, so verify it with verify");
         assert!(rejection.contains(node_rule), "the node rejects this transaction for another reason: {rejection}");
-        self.verify_tx(tx, max_cycles)
+        let cycles = self.verify_tx(tx, max_cycles)?;
+        let violations = fuzz::check_invariants(self, tx);
+        assert!(violations.is_empty(), "the scripts accept a transaction that breaks an invariant: {violations:?}");
+        Ok(cycles)
     }
 
     /// Why the node would reject `tx` before or after its scripts, if it would. Time-dependent
