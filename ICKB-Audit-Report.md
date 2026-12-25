@@ -103,7 +103,7 @@ Under the [current assumption that user locks bind the whole transaction](https:
 - **Signed transactions:** once `sighash` binds the full transaction, the same redirects fail, in phase-2 minting and in withdrawals, alone or mixed (sighash binding tests in the same two files).
 - **Witness binding:** the [later-group and noncontiguous input-group signing tests](scripts/tests/src/tests/signing.rs) run the `secp256k1_blake160_sighash_all` lock and confirm which witnesses its signature covers.
 
-The iCKB interface offers [every signer of the CCC library](https://github.com/ickb/stack/blob/92d7178bad89071a09563c6e70e00548a911c675/interface/src/app/Interface.tsx#L14-L27). This repository tests the binding of secp256k1 only. An app should accept only locks it knows, since a wallet pairing may bring any other.
+The iCKB interface offers [every signer of the CCC library](https://github.com/ickb/stack/blob/92d7178bad89071a09563c6e70e00548a911c675/interface/src/app/Interface.tsx#L14-L27). This repository tests the binding of secp256k1 only (see [what else ran](#also-run-not-in-this-repository)). An app should accept only locks it knows, since a wallet pairing may bring any other.
 
 ## How the Deployed Bytes Were Tested
 
@@ -243,22 +243,26 @@ Every instruction that still never runs falls in one of three groups. The counts
 
 No never-executed instruction was found that a transaction can reach and that would change a verdict.
 
+### Also Run, Not in This Repository
+
+These checks ran on the deployed bytes in December 2026, but their code isn't here, so take them as context only. None found a broken invariant. A model of the acceptance rules of the three scripts, written from the whitepaper before reading the source, gave the same verdict on 286,412 transactions but for seven kinds of difference, none of which breaks an invariant. It can't see a mistake the whitepaper shares. Simulated chains with 67,871 accepted transactions, a sample, gave no party more than others had offered. 2,205,768 transactions tried 19 locks with 21 types on one or two cells, larger combinations only in part. A private chain of node v0.210.0 ran every flow, reorganizations included. Of 7,665 changes to iCKB transactions signed under 15 wallet lock setups (JoyID, Omnilock, PW Lock, Nostr and multisig among them), the locks let through only those to the witness of another lock group. NervosDAO and `xUDT` were rebuilt byte for byte from their public sources, `xUDT` at commit `abdcb11`: the pinned one only renames identifiers. The memory, hash and allocation routines matched a reference on 1.9 million calls. A solver compared the `main` functions of the three scripts, their sorted maps and their hashing with the source, for args up to 300 bytes and any other input. It found no difference. The memory allocator was proven to keep its blocks apart, with the steps between calls argued by hand. A Lean 4 model proves `supply + receipts <= deposits` for chains of any length. It is tied to the bytes by a test on 258,052 script groups, not by a proof, and leaves out the DAO, capacity, fees and size limits.
+
 ### Compiled-In Dependencies
 
 A defect in a library compiled into the binaries would be a defect in the contracts. So each one was judged from its code on 11 November 2026: the source of every later release, the open issues of its repository plus RustSec. The two open issues named below are the only ones on code the scripts run:
 
 - **ckb-std 0.15.3:** [the 72 later commits](https://github.com/nervosnetwork/ckb-std/compare/a6b9b66570e6f7f5c41a76249db6fb663011cf3c...4657ce2ace29df60d97862800da7c2d998b70d1d) leave the behavior of the syscall wrappers, loaders and entry point as it was. One aligns the heap to 64 bytes, to save cycles. The open [ckb-std#150](https://github.com/nervosnetwork/ckb-std/issues/150), a writable `.rodata` that CKB-VM v2 refuses, doesn't apply: the deployed `.rodata` isn't writable, while code and data sit on separate pages.
-- **Memory routines:** the four C routines of ckb-std that copy, fill and compare memory, the same bytes in all three binaries, agree with a byte-by-byte reference under an emulator, across every alignment and overlap.
+- **Memory routines:** the four C routines of ckb-std that copy, fill and compare memory, the same bytes in all three binaries, agree with a byte-by-byte reference ([also run](#also-run-not-in-this-repository)), across every alignment and overlap.
 - **buddy-alloc 0.5.1:** 0.5.2 rewrote its free-list writes after [a report](https://github.com/jjyr/buddy-alloc/issues/16) that an optimized build lost one of them, which could hand out the same memory twice. The disassembled allocator of all three binaries performs every write.
 - **uint 0.9.5 and primitive-types 0.12.2:** the add, subtract, multiply, compare and conversions the scripts use don't change behavior up to `uint` 0.10.2 and `primitive-types` 0.14.0.
 - **molecule 0.7.5 and ckb-gen-types 0.112.1:** `ckb-gen-types` 1.1.2 and `molecule` 0.9.2 change nothing the scripts run. The one advisory of molecule, [RUSTSEC-2021-0103](https://rustsec.org/advisories/RUSTSEC-2021-0103.html), was fixed in 0.7.2.
-- **ckb-hash 0.112.1 and blake2b-ref 0.3.1:** `ckb-hash` 1.1.1 changes nothing the scripts run; `blake2b-ref` has no later release. The deployed hash routine gives the reference result under the same emulator. The open [blake2b-ref.rs#3](https://github.com/jjyr/blake2b-ref.rs/issues/3) is an automated note on a byte reader that reads within the buffers it is given.
+- **ckb-hash 0.112.1 and blake2b-ref 0.3.1:** `ckb-hash` 1.1.1 changes nothing the scripts run; `blake2b-ref` has no later release. The deployed hash routine gives the reference result there too. The open [blake2b-ref.rs#3](https://github.com/jjyr/blake2b-ref.rs/issues/3) is an automated note on a byte reader that reads within the buffers it is given.
 - **The rest of the tree:** the scripts call no code of `byteorder`, `hex`, `fixed-hash` and `gcd`, all at their latest release. `crunchy`, `cfg-if` and `static_assertions` only act at compile time.
 - **Rust standard library:** the scripts reach a small part of it. Later fixes there only restructure code or add debug checks. The real bugs fixed since sit in functions these binaries don't contain, such as `Vec::insert`. The later fixes to the sorted map concern `append`, cursors, custom allocators and panic safety, while the scripts only insert, then consume. The 128-bit division has the same algorithm today. No open report found applies.
 
 ### Compiler Defects
 
-The contracts were compiled once, with rustc 1.74.0 and its LLVM 17. A defect of that compiler that produces wrong code matters for as long as the contracts live, even when it is found years later. So an independent audit went through the known reports of wrong code, for Rust and for LLVM: about 2,200, filed up to early November 2026.
+The contracts were compiled once, with rustc 1.74.0 and its LLVM 17. A defect of that compiler that produces wrong code matters for as long as the contracts live, even when it is found years later. So an independent audit went through the known reports of wrong code, for Rust and for LLVM: about 2,200, filed up to early November 2026. Its code and its full list aren't in this repository either.
 
 It judged each one from the 1.74.0 sources, not from the version a report names. Where it could, it checked exactly:
 
