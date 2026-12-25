@@ -233,6 +233,48 @@ fn many_orders_mint_fill_and_melt_in_one_transaction() {
     }
 }
 
+/// `order` with its two ratios, CKB to UDT and UDT to CKB, replaced.
+fn with_ratios(mut order: Cell, ratios: [(u64, u64); 2]) -> Cell {
+    let fields = ratios.map(|(ckb, udt)| [ckb, udt]).concat();
+    order.data[56..88].copy_from_slice(&fields.into_iter().flat_map(u64::to_le_bytes).collect::<Vec<u8>>());
+    order
+}
+
+// An order keeps both its ratios through a fill in either direction: dropping, adding or swapping one
+// is refused, though the taker pays double.
+#[test]
+fn a_fill_keeps_both_ratios_of_its_order() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    let (both, ckb_to_udt, udt_to_ckb) = ([C2U, U2C], [C2U, (0, 0)], [(0, 0), U2C]);
+    let fills = [((ORDER_CKB, 0), (0, 2 * PRICE)), ((0, PRICE), (2 * ORDER_CKB, 0))];
+    for (before, after) in [(both, both), (both, ckb_to_udt), (both, udt_to_ckb), (ckb_to_udt, both), (udt_to_ckb, both), (ckb_to_udt, udt_to_ckb), (udt_to_ckb, ckb_to_udt)] {
+        for ((ckb_in, udt_in), (ckb_out, udt_out)) in fills {
+            let inputs = [with_ratios(order(&env, ckb_in, udt_in, &master_at(0)), before), env.udt(2 * PRICE)].map(In::new);
+            let outputs = [with_ratios(order(&env, ckb_out, udt_out, &master_at(0)), after), env.udt(udt_in + 2 * PRICE - udt_out)];
+            let spec = funded(&env, inputs, outputs);
+            if before == after {
+                commit(&mut context, spec);
+            } else {
+                refuse(&mut context, spec, ERROR_LIMIT_ORDER_DIFFERENT_INFO);
+            }
+        }
+    }
+}
+
+// Either ratio of an order with a single zero side is refused, with or without the other ratio.
+#[test]
+fn an_order_with_half_a_ratio_is_refused() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    for half in [(C2U.0, 0), (0, C2U.1)] {
+        for ratios in [[half, U2C], [half, (0, 0)], [C2U, half], [(0, 0), half]] {
+            let order = with_ratios(mint_order(&env, 1), ratios);
+            refuse(&mut context, funded(&env, [], [order, env.master()]), ERROR_LIMIT_ORDER_INVALID_RATIO);
+        }
+    }
+}
+
 // The inputs of a claim are not bound by the 64 outputs of a withdrawal: 100 requests and their
 // 100 owners in one claim split leaf and inner nodes of the pairing map. One owner pointing at the
 // request of its neighbour is still found, wherever it sits.
@@ -353,9 +395,12 @@ fn output_locks_up_to_256_kib_are_read() {
     // Each time the script that stops is the one under test: the type of the receipt, the type of
     // the master, the lock of the pool deposit, the lock of the withdrawal request.
     let stopped_at = ["Outputs[1].Type", "Outputs[1].Type", "Inputs[0].Lock", "Inputs[0].Lock"];
-    for (spec, at) in each_script_runs(&env).into_iter().zip(stopped_at) {
-        let err = refuse(&mut context, with_output_lock(spec, &with_args(&env.user, 262_092)), ERROR_SCRIPT_PANIC);
-        assert!(err.contains(at), "{err}");
+    // 590,000 bytes are about the most a block has room for, and more than the whole heap.
+    for args_len in [262_092, 590_000] {
+        for (spec, at) in each_script_runs(&env).into_iter().zip(stopped_at) {
+            let err = refuse(&mut context, with_output_lock(spec, &with_args(&env.user, args_len)), ERROR_SCRIPT_PANIC);
+            assert!(err.contains(at), "{err}");
+        }
     }
 }
 
@@ -593,12 +638,16 @@ fn division_rows_take_the_branch_their_label_names() {
 }
 
 // The quotient the script computes on RISC-V equals the one this test computes natively. One unit
-// more is refused. Both hold on every branch of the division, the two correction steps included.
+// more is refused. Both hold on every branch of the division, the two correction steps included. The
+// extra rows end on a comparison of 128-bit numbers whose high halves differ, as about one deposit in
+// 5,000 does.
 #[test]
 fn conversion_division_is_exact_on_every_branch() {
+    const HIGH_HALVES_DIFFER: [(u64, u64); 3] =
+        [(93_763_079_337_976, 12_797_841_466_562_514), (91_169_276_913_490, 10_726_752_354_981_998), (6_798_089_231_490, 17_104_500_878_564_050)];
     let mut context = Context::default();
     let env = Env::new(&mut context);
-    for (_, amount, ar) in DIVISION_ROWS {
+    for (amount, ar) in DIVISION_ROWS.map(|(_, amount, ar)| (amount, ar)).into_iter().chain(HIGH_HALVES_DIFFER) {
         let value = soft_capped_ickb(amount, ar);
         commit(&mut context, redeem(&env, (1, amount), ar, &[], &[value]));
         refuse(&mut context, redeem(&env, (1, amount), ar, &[], &[value + 1]), ERROR_AMOUNT_MISMATCH);
