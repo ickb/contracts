@@ -86,3 +86,30 @@ fn the_input_routes_hand_the_verdict_to_ickb_logic() {
         fail(&context, &tx, code);
     }
 }
+
+// Name a receipt, a pool deposit and an iCKB cell as cell deps only: the scripts read inputs and outputs, so their value mints nothing. The same receipt as an input mints its own value and no more beside them.
+#[test]
+fn value_in_cell_deps_mints_nothing() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    let amount = 1_000 * CKB;
+    let control = mint(&env, env.receipt(1, amount), u128::from(amount), true);
+    control.verify(&mut context).expect("the receipt as an input");
+
+    let deps: Vec<CellDep> = [env.receipt(1, amount), env.deposit(&env.ickb, amount), env.udt(u128::from(amount))]
+        .into_iter()
+        .map(|cell| {
+            let out_point = context.create_cell(cell.output(), cell.data.into());
+            link_cell_to_header(&mut context, &out_point, &control.header_deps[0]);
+            CellDep::new_builder().out_point(out_point).build()
+        })
+        .collect();
+    for minted in [1, u128::from(amount)] {
+        let spec = TxSpec { inputs: vec![env.funding_input()], outputs: vec![env.udt(minted).into()], ..control.clone() };
+        let tx = spec.build(&mut context).as_advanced_builder().cell_deps(deps.clone()).build();
+        fail(&context, &tx, ERROR_XUDT_AMOUNT);
+    }
+    let spec = TxSpec { outputs: vec![env.udt(2 * u128::from(amount)).into()], ..control };
+    let tx = spec.build(&mut context).as_advanced_builder().cell_deps(deps).build();
+    fail(&context, &tx, ERROR_AMOUNT_MISMATCH);
+}
