@@ -216,6 +216,13 @@ fn many_orders_mint_fill_and_melt_in_one_transaction() {
         refuse(&mut context, underpaid, ERROR_LIMIT_ORDER_DECREASING_VALUE);
     }
 
+    for k in [0, 12, 77, n - 1] {
+        let mut unpaired = melt(&env, 0..n);
+        // Each order is followed by its master.
+        unpaired.inputs.remove(2 * k as usize + 1);
+        refuse(&mut context, unpaired, ERROR_LIMIT_ORDER_INVALID_CONFIGURATION);
+    }
+
     for k in [0, 12, n - 1] {
         let mut misplaced = mint(&env, n);
         // This order points one cell past its master: at the master of the next order, which then
