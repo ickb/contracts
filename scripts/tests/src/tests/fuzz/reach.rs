@@ -654,14 +654,15 @@ fn conversion_division_is_exact_on_every_branch() {
     }
 }
 
-/// The default node limit on the cycles of a transaction it takes into its pool.
+/// The most cycles of a transaction that a node puts back into its pool by itself after a
+/// reorganization, by default.
 const POOL_CYCLES: u64 = 70_000_000;
 
 // `Limit Order` keeps about 8 KB per map node and has 516 KB of heap, so how many orders fit one
 // transaction depends on the order the script meets their masters. In the worst order found 329
 // orders fit, 330 stop the script. Sorted masters fit 382, scattered ones more. That bounds a
 // batch, not an order: each order still mints, fills and melts in a smaller transaction. 329 stay
-// far below the block size and the pool cycles.
+// far below the block size and that limit.
 #[test]
 fn orders_fit_one_transaction_up_to_329_in_the_worst_order_found() {
     let mut context = Context::default();
@@ -684,17 +685,17 @@ fn orders_fit_one_transaction_up_to_329_in_the_worst_order_found() {
 }
 
 // 500 withdrawal requests claimed at once, from one deposit block so one header dep serves them
-// all, stay within what a node takes into its pool. `Owned Owner` itself has room for six times
-// as many; the cycles of 1,000 claims already exceed the pool limit.
+// all, stay within the cycles a node puts back after a reorganization. `Owned Owner` itself has room
+// for five times as many; the cycles of 1,000 claims already exceed that limit.
 #[test]
-fn five_hundred_claims_fit_the_pool_cycle_limit() {
+fn five_hundred_claims_stay_under_70_million_cycles() {
     let mut context = Context::default();
     let env = Env::new(&mut context);
     let keys: Vec<u32> = (0..500).collect();
     assert!(commit(&mut context, claim(&env, &keys)) < POOL_CYCLES);
 }
 
-// `Owned Owner` runs out of heap too, far past any claim a node relays. Owner cells pointing at
+// `Owned Owner` runs out of heap too, at more than five times those 500 claims. Owner cells pointing at
 // 2,628 places in the worst order found stop the script, where 2,627 get the pairing error they
 // deserve; in ascending order the step sits at 3,064. Both outcomes refuse the transaction.
 #[test]
