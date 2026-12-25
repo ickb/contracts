@@ -209,4 +209,12 @@ fn receipt_typed_order_keeps_both_rules_through_a_match() {
     // The same match without the extra deposit leaves the raised receipt unbacked.
     let unbacked = TxSpec { outputs: [&matched.outputs[..2], &matched.outputs[3..]].concat(), ..matched.clone() };
     unbacked.fail(&mut context, ERROR_RECEIPT_MISMATCH);
+
+    // It mints exactly what the one receipt it spends is worth.
+    let redeemed = soft_capped_ickb(amount, GENESIS_AR);
+    for minted in [redeemed - 1, redeemed + 1] {
+        let mut off = matched.clone();
+        off.outputs[3] = env.udt(minted).into();
+        off.fail(&mut context, ERROR_AMOUNT_MISMATCH);
+    }
 }
