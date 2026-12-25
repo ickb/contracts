@@ -469,6 +469,13 @@ fn release_binary_hashes_match_deployment_references() {
         )
         .expect("byte32")
     );
+    // The scripts name the DAO by type hash, so nothing else here would notice other bytes. These are
+    // the ones of mainnet's genesis cell.
+    let dao = ckb_system_scripts::BUNDLED_CELL.get("specs/cells/dao").expect("bundled dao");
+    assert_eq!(
+        hex::encode(CellOutput::calc_data_hash(&dao).as_slice()),
+        "32064a14ce10d95d4b7343054cc19d73b25b16ae61a6c681011ca781a60c7923"
+    );
 }
 
 #[test]
