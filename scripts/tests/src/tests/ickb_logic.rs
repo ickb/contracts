@@ -16,6 +16,7 @@ mod receipt_matching;
 mod receiptless_deposit_blind_spot;
 mod soft_cap;
 mod xudt_amount_limits;
+mod xudt_owner_routes;
 mod xudt_owner_witness_fallback;
 
 
