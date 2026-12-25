@@ -16,7 +16,7 @@ For any CKB script repository. This deployment predates some of them: its script
 - **Role check:** a script meant only as a lock fails when its group has an output, since the same code under a cell type runs as a type group and would judge the wrong cells.
 - **Spawn exit codes:** a parent sees only the low byte of a spawned exit code, so exit 256 reads as success. Check every exit path of the spawned bytes before trusting its verdict, and keep your own failure codes within one byte.
 - **Liveness and limits:** from each extreme state a user can reach, the owner's next transaction still fits one block's limits, and the cycle and heap limits per transaction are measured on both sides, since frozen code can neither free stuck funds nor raise a limit.
-- **Every cited attack runs:** each attack and boundary case the [security review](ICKB-Audit-Report.md) cites has a test against the release binaries, so the review rests on what ran.
+- **Every cited attack runs:** each attack and boundary case the [security review](ICKB-Audit-Report.md) cites has a test against the release binaries, or the review says what it rests on instead.
 - **Compiled-in code:** check the exact compiler and every crate inside the deployed bytes from their code, never from changelogs or regression labels alone, since the bytes keep their defects for as long as the scripts live.
 - **Replay the chain:** run every committed iCKB transaction again on the code cells the chain used. The chain accepted them all, so a harness that rejects one doesn't run the scripts as the chain does.
 - **Untrusted fetches:** a tool that fetches chain data recomputes each transaction and header hash and refuses a malformed answer, so a mis-encoded or substituted answer never becomes a fixture.

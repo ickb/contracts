@@ -4,13 +4,11 @@ The suite runs the deployed binaries in `../build/release`. Every transaction th
 
 What the suite holds:
 
-- **Scenarios:** hand-written tests per script, with every attack and boundary case the [security review](../../ICKB-Audit-Report.md) cites.
+- **Scenarios:** hand-written tests per script, for the attacks, boundary cases and limits the [security review](../../ICKB-Audit-Report.md) links to a test.
 - **Fuzzing:** a structured fuzzer, an exhaustive search over small transactions, plus liveness tests for the most extreme states a user can reach.
 - **Chain replay:** every iCKB transaction committed on mainnet / testnet, run again against the code cells the chain used, under the rules of its own block. Each has to take exactly the cycles the node recorded.
 - **Unreached code:** tests for the machine code nothing else runs, found by tracing [instruction coverage](coverage/README.md).
 - **Golden vectors:** the values the iCKB stack checks its own logic against, from [`../vector-gen`](../vector-gen/README.md).
-
-The header comment of each module explains what it covers.
 
 ## Running
 
