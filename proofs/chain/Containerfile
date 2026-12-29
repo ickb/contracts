@@ -1,0 +1,13 @@
+# Lean 4.37.1 (tag v4.37.1, commit 6be762c4573d467cf3159beda61a8e74cc269a36), core library only.
+# The image is the Ubuntu base, pinned by digest, plus the release archive, pinned by sha256.
+# The first stage only unpacks: nothing it installs reaches the image.
+FROM docker.io/library/ubuntu@sha256:1e0a86e57d247923571b75e0aaf48a1449cf8c543d51fb3e07a4a7d7bfa79316 AS unpack
+ADD --checksum=sha256:dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1 \
+    https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst /lean.tar.zst
+RUN apt-get update && apt-get install -y --no-install-recommends zstd \
+    && mkdir /opt/lean && tar --zstd -xf /lean.tar.zst -C /opt/lean --strip-components=1
+
+FROM docker.io/library/ubuntu@sha256:1e0a86e57d247923571b75e0aaf48a1449cf8c543d51fb3e07a4a7d7bfa79316
+COPY --from=unpack /opt/lean /opt/lean
+ENV PATH=/opt/lean/bin:$PATH
+RUN lean --version

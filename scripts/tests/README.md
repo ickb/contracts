@@ -20,5 +20,6 @@ Long runs, best in `--release`:
 - The exhaustive search: `ICKB_EXHAUSTIVE_SHARD=i/n cargo test --locked --release -- --ignored exhaustive_small_scope`, one process per shard.
 - The chain replay: fetch fixtures with `cargo run --locked --release --manifest-path mainnet/Cargo.toml -- fetch ../build/release <dir>`, then `ICKB_MAINNET_FIXTURES=<dir>/fixtures.txt cargo test --locked --release -- --ignored mainnet`.
 - Instruction coverage of the deployed binaries: `coverage/run.sh <work_dir>`, see [`coverage/README.md`](coverage/README.md).
+- The Lean model of the [chain proof](../../proofs/chain/README.md) against the deployed binaries: `../../proofs/chain/run.sh compare`.
 
 The tests build on Rust 1.95, while the contracts keep the 1.74 their deployed bytes need.
