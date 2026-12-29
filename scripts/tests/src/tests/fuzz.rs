@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 mod exhaustive;
 mod generate;
+mod lean_model;
 mod liveness;
 mod mainnet;
 mod mutate;
