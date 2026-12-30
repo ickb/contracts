@@ -1,8 +1,8 @@
 # iCKB Contracts Security Review
 
-- **Review period:** 2026-05-01 to 2026-12-25. The review keeps evolving. The repository history records each revision.
+- **Review period:** 2026-05-01 to 2026-12-30. The review keeps evolving. The repository history records each revision.
 - **Reviewed contracts commit:** [`454cfa9`](https://github.com/ickb/contracts/tree/454cfa966052a621c4e8b67001718c29ee8191a2). This is the last commit that changed `scripts/contracts/**` or `scripts/Cargo.toml`.
-- **Executable test evidence:** the current `scripts/tests/**` suite in this repository state.
+- **Executable evidence:** the current `scripts/tests/**` suite and `proofs/**` in this repository state.
 - **Scope:** `iCKB Logic`, `Owned Owner`, `Limit Order` and the shared `utils` crate.
 - **Cross-references:** the [iCKB whitepaper](https://github.com/ickb/whitepaper/blob/master/README.md) and the Nervos L1 reference implementations.
 - **Prior external audit:** [Scalebit (2024-09-10)](https://scalebit.xyz/reports/20240911-ICKB-Final-Audit-Report.pdf). It reported three issues: two informational and one minor.
@@ -22,7 +22,7 @@ Each holds whenever its owning script runs. The one live issue, the known `Limit
 - The user lock binds recipients. The iCKB scripts don't. So integrations with locks that don't sign the whole transaction can have outputs redirected.
 - One transaction can outgrow the memory of a script: 330 limit orders at once stop it in the worst order found. The same cells then move in smaller transactions.
 
-The evidence binds to the code on chain: a byte-exact rebuild gives back the deployed binaries from this source. Every accepted transaction in the suite (hand-written scenarios, a structured fuzzer, an exhaustive small-scope search) goes through the same transaction verifiers the node runs, plus an invariant oracle. So does every committed transaction that touches the iCKB scripts, up to the blocks [Chain Replay](#chain-replay) names. None breaks an invariant.
+The evidence binds to the code on chain: a byte-exact rebuild gives back the deployed binaries from this source. Every accepted transaction in the suite (hand-written scenarios, a structured fuzzer, an exhaustive small-scope search) goes through the same transaction verifiers the node runs, plus an invariant oracle. So does every committed transaction that touches the iCKB scripts, up to the blocks [Chain Replay](#chain-replay) names. None breaks an invariant. Two [proofs](#proofs) go further: the deployed machine code does what the source says for every amount, and the pool stays backed on chains of any length, in a model of the scripts.
 
 Mutation testing measures how much a clean run proves. A trace of part of these runs shows which machine code they execute. The reachable parts it showed untested now have tests, while a reading of the rest found none that could change a verdict. The compiled-in dependencies and the known defects of the compiler were checked against the same bytes. Liveness tests show that the most extreme states users reach through the scripts stay spendable within one block.
 
@@ -153,7 +153,7 @@ The suite runs the deployed binaries in `ckb-testtool`. Its `Context::verify_tx`
 
 Output locks never execute, so the creation-time blind spots of each invariant section stay outside the oracle. It also never checks recipients (see [Authorization Boundary](#authorization-boundary)).
 
-A fresh `cargo test --locked` run in `scripts/tests` passes with no failures. The exhaustive search and the chain replay are ignored long runs. The hand-written scenarios reproduce the attacks and boundary cases this report links to a test, including [transaction shapes replayed](scripts/tests/src/tests/replay.rs) from observed protocol flows.
+A fresh `cargo test --locked` run in `scripts/tests` passes 289 tests. It ignores three: the exhaustive search, the chain replay and the run that writes fuzz transactions out for the [chain proof](#proofs). The hand-written scenarios reproduce the attacks and boundary cases this report links to a test, including [transaction shapes replayed](scripts/tests/src/tests/replay.rs) from observed protocol flows.
 
 ### Structured Fuzzing
 
@@ -261,20 +261,27 @@ Every instruction that still never runs falls in one of three groups. The counts
 
 No never-executed instruction was found that a transaction can reach and that would change a verdict.
 
+### Proofs
+
+Two proofs cover what runs can only sample. Each README says how to run its proof and see it fail once something is changed.
+
+- **[Machine code](proofs/machine-code/README.md):** a solver takes the instructions of the deployed binaries and shows that they do what the source says, for every amount and hash and any number of cells. It covers the three `main` functions, the conversion with its division, the 256-bit arithmetic, the script and token hashes, the sorted maps, the memory allocator and the memory routines at the lengths the scripts use. It assumes that the solver, its tools and the statements are right, that the VM runs RISC-V as specified and that the node answers in valid encoding. That one loop turn, tree level or allocator call stands for all of them is argued by hand, as is how the steps of the division add up. Script args above 300 bytes, cycle limits and stack depth are left out.
+- **[Whole chain](proofs/chain/README.md):** a model in Lean 4 covers any number of cells, transactions and blocks, whatever other scripts do. The pool stays [backed](#from-one-transaction-to-the-whole-chain). Every live receipt counts deposits created with it. While a master lives, exactly one live cell is its real order, with the terms of the mint and at least its value. An owner cell and its request are only spent together. The model assumes the consensus rules, that no hash repeats and `xUDT` as its source reads. It leaves out capacity, fees, `since` and the NervosDAO rules, so it accepts more than the chain. A test ties it to the deployed bytes, not a proof: both give the same exit code, for `xUDT` the same verdict, on 258,052 script groups from 59,072 fuzz transactions.
+
 ### Also Run, Not in This Repository
 
-These checks ran on the deployed bytes in December 2026, but their code isn't here, so take them as context only. None found a broken invariant. A model of the acceptance rules of the three scripts, written from the whitepaper before reading the source, gave the same verdict on 286,412 transactions but for seven kinds of difference, none of which breaks an invariant. It can't see a mistake the whitepaper shares. Simulated chains with 67,871 accepted transactions, a sample, gave no party more than others had offered. 2,205,768 transactions tried 19 locks with 21 types on one or two cells, larger combinations only in part. A private chain of node v0.210.0 ran every flow, reorganizations included. Of 7,665 changes to iCKB transactions signed under 15 wallet lock setups (JoyID, Omnilock, PW Lock, Nostr and multisig among them), the locks let through only those to the witness of another lock group. NervosDAO and `xUDT` were rebuilt byte for byte from their public sources, `xUDT` at commit `abdcb11`: the pinned one only renames identifiers. The memory, hash and allocation routines matched a reference on 1.9 million calls. A solver compared the `main` functions of the three scripts, their sorted maps and their hashing with the source, for args up to 300 bytes and any other input. It found no difference. The memory allocator was proven to keep its blocks apart, with the steps between calls argued by hand. A Lean 4 model proves `supply + receipts <= deposits` for chains of any length. It is tied to the bytes by a test on 258,052 script groups, not by a proof, and leaves out the DAO, capacity, fees and size limits.
+These checks ran on the deployed bytes in December 2026, but their code isn't here, so take them as context only. None found a broken invariant. A model of the acceptance rules of the three scripts, written from the whitepaper before reading the source, gave the same verdict on 286,412 transactions but for seven kinds of difference, none of which breaks an invariant. It can't see a mistake the whitepaper shares. Simulated chains with 67,871 accepted transactions, a sample, gave no party more than others had offered. 2,205,768 transactions tried 19 locks with 21 types on one or two cells, larger combinations only in part. A private chain of node v0.210.0 ran every flow, reorganizations included. Of 7,665 changes to iCKB transactions signed under 15 wallet lock setups (JoyID, Omnilock, PW Lock, Nostr and multisig among them), the locks let through only those to the witness of another lock group. NervosDAO and `xUDT` were rebuilt byte for byte from their public sources, `xUDT` at commit `abdcb11`: the pinned one only renames identifiers.
 
 ### Compiled-In Dependencies
 
 A defect in a library compiled into the binaries would be a defect in the contracts. So each one was judged from its code on 11 November 2026: the source of every later release, the open issues of its repository plus RustSec. The two open issues named below are the only ones on code the scripts run:
 
-- **ckb-std 0.15.3:** [the 72 later commits](https://github.com/nervosnetwork/ckb-std/compare/a6b9b66570e6f7f5c41a76249db6fb663011cf3c...4657ce2ace29df60d97862800da7c2d998b70d1d) leave the behavior of the syscall wrappers, loaders and entry point as it was. One aligns the heap to 64 bytes, to save cycles. The open [ckb-std#150](https://github.com/nervosnetwork/ckb-std/issues/150), a writable `.rodata` that CKB-VM v2 refuses, doesn't apply: the deployed `.rodata` isn't writable, while code and data sit on separate pages.
-- **Memory routines:** the four C routines of ckb-std that copy, fill and compare memory, the same bytes in all three binaries, agree with a byte-by-byte reference ([also run](#also-run-not-in-this-repository)), across every alignment and overlap.
-- **buddy-alloc 0.5.1:** 0.5.2 rewrote its free-list writes after [a report](https://github.com/jjyr/buddy-alloc/issues/16) that an optimized build lost one of them, which could hand out the same memory twice. The disassembled allocator of all three binaries performs every write.
+- **ckb-std 0.15.3:** [the 72 later commits](https://github.com/nervosnetwork/ckb-std/compare/a6b9b66570e6f7f5c41a76249db6fb663011cf3c...4657ce2ace29df60d97862800da7c2d998b70d1d) leave the behavior of the syscall wrappers, loaders and entry point as it was. One aligns the heap to 64 bytes, to save cycles. In the deployed binaries small blocks aren't aligned as Rust asks, which [changes nothing](proofs/machine-code/README.md#what-isnt-proven), since ckb-vm loads and stores at any address. The open [ckb-std#150](https://github.com/nervosnetwork/ckb-std/issues/150), a writable `.rodata` that CKB-VM v2 refuses, doesn't apply: the deployed `.rodata` isn't writable, while code and data sit on separate pages.
+- **Memory routines:** the four C routines of ckb-std that copy, fill and compare memory, the same bytes in all three binaries, are [proven](#proofs) at the lengths the scripts use.
+- **buddy-alloc 0.5.1:** 0.5.2 rewrote its free-list writes after [a report](https://github.com/jjyr/buddy-alloc/issues/16) that an optimized build lost one of them, which could hand out the same memory twice. In all three binaries, blocks in use are [proven](#proofs) never to overlap.
 - **uint 0.9.5 and primitive-types 0.12.2:** the add, subtract, multiply, compare and conversions the scripts use don't change behavior up to `uint` 0.10.2 and `primitive-types` 0.14.0.
 - **molecule 0.7.5 and ckb-gen-types 0.112.1:** `ckb-gen-types` 1.1.2 and `molecule` 0.9.2 change nothing the scripts run. The one advisory of molecule, [RUSTSEC-2021-0103](https://rustsec.org/advisories/RUSTSEC-2021-0103.html), was fixed in 0.7.2.
-- **ckb-hash 0.112.1 and blake2b-ref 0.3.1:** `ckb-hash` 1.1.1 changes nothing the scripts run; `blake2b-ref` has no later release. The deployed hash routine gives the reference result there too. The open [blake2b-ref.rs#3](https://github.com/jjyr/blake2b-ref.rs/issues/3) is an automated note on a byte reader that reads within the buffers it is given.
+- **ckb-hash 0.112.1 and blake2b-ref 0.3.1:** `ckb-hash` 1.1.1 changes nothing the scripts run; `blake2b-ref` has no later release. The deployed hash is [proven](#proofs) for the one script `iCKB Logic` hashes, the iCKB token. The open [blake2b-ref.rs#3](https://github.com/jjyr/blake2b-ref.rs/issues/3) is an automated note on a byte reader that reads within the buffers it is given.
 - **The rest of the tree:** the scripts call no code of `byteorder`, `hex`, `fixed-hash` and `gcd`, all at their latest release. `crunchy`, `cfg-if` and `static_assertions` only act at compile time.
 - **Rust standard library:** the scripts reach a small part of it. Later fixes there only restructure code or add debug checks. The real bugs fixed since sit in functions these binaries don't contain, such as `Vec::insert`. The later fixes to the sorted map concern `append`, cursors, custom allocators and panic safety, while the scripts only insert, then consume. The 128-bit division has the same algorithm today. No open report found applies.
 
@@ -296,7 +303,7 @@ The result, for the defects that are in 1.74.0 or may be:
 
 About 1,500 more reports don't apply: other targets, floating point, link-time optimization, steps this build doesn't run.
 
-The audit has limits. It couldn't decide a few hundred reports: most are open ones without a fix, or fixes that don't fit LLVM 17. It counts a function as deployed when the deployed code refers to it directly. It doesn't cover the four memory routines, which another compiler built (see [Compiled-In Dependencies](#compiled-in-dependencies)). Its check of the 128-bit division is partly approximate. The tests cover what an audit can't: they run the compiled bytes, as [Instruction Coverage](#instruction-coverage) shows, the division on every branch.
+The audit has limits. It couldn't decide a few hundred reports: most are open ones without a fix, or fixes that don't fit LLVM 17. It counts a function as deployed when the deployed code refers to it directly. It doesn't cover the four memory routines, which another compiler built, while its check of the 128-bit division is partly approximate. The [machine-code proof](#proofs) covers both as far as the scripts use them: it starts from the deployed bytes, whatever compiled them.
 
 ### Arithmetic Bounds
 
@@ -304,9 +311,9 @@ Can a sum or a product overflow? The scripts are built with overflow checks (`ov
 
 No value a chain can hold comes near an overflow anyway:
 
-- **iCKB conversion:** `amount * 10^16` takes at most 118 bits for any 64-bit amount. Its division by the accumulated rate gives the natively computed result on [every branch of the division routine](scripts/tests/src/tests/fuzz/reach.rs), the two corrections included.
+- **iCKB conversion:** [proven](#proofs), its division included, for every amount and every rate above 0.
 - **iCKB sums:** every header counts all CKB issued in 64 bits ([RFC 0023](https://github.com/nervosnetwork/rfcs/blob/4b502ffcb02fc7019e0dd4b5f866b5f09819cfbe/rfcs/0023-dao-deposit-withdraw/0023-dao-deposit-withdraw.md#calculation)), so all pool deposits together are worth less than 2^64 iCKB. Supply and receipts never exceed them (see [From One Transaction to the Whole Chain](#from-one-transaction-to-the-whole-chain)). Each iCKB output is capped at `u64::MAX`. So every 128-bit sum stays far below its limit.
-- **Limit Order:** CKB amounts and ratio multipliers have 64 bits, UDT amounts 128. The largest sum the script forms is `(2^128 - 1) * (2^64 - 1) + 2^64 * (2^64 - 1)`, below 2^192. So its 256-bit operations never overflow, for any token. [Fills at the limits of every operand](scripts/tests/src/tests/fuzz/reach.rs) agree with a price computed by one division: the fill passes at the price rounded up and fails one unit below.
+- **Limit Order:** CKB amounts and ratio multipliers have 64 bits, UDT amounts 128. The largest sum the script forms is `(2^128 - 1) * (2^64 - 1) + 2^64 * (2^64 - 1)`, below 2^192. So its 256-bit operations never overflow, for any token. The operations themselves are [proven](#proofs).
 
 ## Invariant 1: No iCKB From Nothing
 
@@ -350,7 +357,7 @@ if ickb_amount > ICKB_SOFT_CAP_PER_DEPOSIT {
 }
 ```
 
-`amount` is a `u64`, so the product fits in `u128` ([Arithmetic Bounds](#arithmetic-bounds)). Integer division loses at most one shannon per operation.
+The product always fits in `u128` ([Arithmetic Bounds](#arithmetic-bounds)). Integer division loses at most one shannon per operation.
 
 ### Attacks and Why They Fail
 
@@ -444,7 +451,7 @@ if c2u.ckb_mul * u2c.udt_mul < c2u.udt_mul * u2c.ckb_mul
 - Phantom orders can be created without a master, then keep advancing through fake match state ([phantom](scripts/tests/src/tests/limit_order/phantom_lineage.rs) and [fake match](scripts/tests/src/tests/limit_order/fake_match_lineage.rs) lineage tests).
 - A fake order for a foreign token, with unrelated pricing and order information, can melt against a real master and strand the real order: the [real-order stranding test](scripts/tests/src/tests/limit_order/fake_match_lineage.rs).
 
-The issue is [documented in the whitepaper](https://github.com/ickb/whitepaper/blob/master/README.md#confusion-attack-on-limit-order). Its mitigation is off-chain: melt only the cell reached by following the spends from the mint order created beside the master.
+The issue is [documented in the whitepaper](https://github.com/ickb/whitepaper/blob/master/README.md#confusion-attack-on-limit-order). Its mitigation is off-chain: melt only the cell reached by following the spends from the mint order created beside the master. While the master lives there is exactly one, worth at least the mint ([chain proof](proofs/chain/README.md#what-is-proven)).
 
 The iCKB Stack uses a cheaper rule for orders with one price ([`mintOrderOf`](https://github.com/ickb/stack/blob/92d7178bad89071a09563c6e70e00548a911c675/sdk/src/order/order.ts#L206-L240), [`isValid` and `resolve`](https://github.com/ickb/stack/blob/92d7178bad89071a09563c6e70e00548a911c675/sdk/src/order/cells.ts#L131-L172)). Of the live orders that name the master, it keeps those with the token and terms of that mint order, at least its value and at least its progress. Then it prefers the most progress, then the most value. This can still pick a fake order, but only one that holds real funds worth at least the mint at the price of the order. So the owner ends as if the order had been filled, while the real one is stranded. The rule isn't safe for orders with two prices: they have no progress and can gain value with every fill, so a fake worth the mint can replace a real one worth more. The stack skips those.
 
@@ -476,12 +483,12 @@ In inputs and in outputs separately, each owned cell is a NervosDAO withdrawal r
 
 ## From One Transaction to the Whole Chain
 
-The invariants are per transaction. They also bound the whole chain. Let the pool surplus `P` be the iCKB value of all live pool deposits, minus the live iCKB supply, minus the value of all live receipts. Each value is fixed when its cell is created: for a deposit its unused capacity and block, for a receipt its quantity, amount and block. So `P` changes only through transactions. No transaction that keeps the rules lowers it:
+The invariants are per transaction. They also bound the whole chain: `supply + receipts <= deposits`, all in iCKB value, holds after any number of transactions ([chain proof](proofs/chain/README.md#what-is-proven)).
 
-- **iCKB Logic runs:** Invariant 1 gives `input xUDT + redeemed receipts = output xUDT + spent deposits`. Invariant 2 makes the receipts created equal in value to the deposits created, because both sit in the same block and a receipt for `q` deposits of amount `A` is worth `q` times the value of one. Invariants 1 and 2 together keep `P` the same.
-- **iCKB Logic doesn't run:** no pool deposit is spent (its lock would run). No receipt is created or spent (its type would run). Outside owner mode, xUDT only keeps or burns supply. Owner mode needs iCKB Logic ([xUDT Owner Mode](#xudt-owner-mode)). Deposits created here have no receipt. So `P` stays the same or grows.
+- **iCKB Logic runs:** Invariants 1 and 2 together keep the surplus of the deposits the same.
+- **iCKB Logic doesn't run:** no pool deposit is spent, no receipt is created or spent, no iCKB is minted. So the surplus can only grow, by a deposit without a receipt or by burned iCKB.
 
-`P` starts at zero. So whenever every transaction keeps the per-transaction rules (exactly what the checks above test), `supply + receipts <= deposits` holds on every chain state. A chain reorganization can't break this either (scenario 6E, [whitepaper#15](https://github.com/ickb/whitepaper/issues/15)). A transaction can only enter the chain if every block in its `header_deps` is already in the chain ([RFC 0022](https://github.com/nervosnetwork/rfcs/blob/4b502ffcb02fc7019e0dd4b5f866b5f09819cfbe/rfcs/0022-transaction-structure/0022-transaction-structure.md#header-deps)). So a reorged-out deposit leaves neither a live cell nor a usable header behind.
+A chain reorganization can't break this either (scenario 6E, [whitepaper#15](https://github.com/ickb/whitepaper/issues/15)): the chain it leaves is one more chain. The reorged-out deposit isn't in it, nor is any transaction that names its block, since each block in `header_deps` [has to be there](https://github.com/nervosnetwork/rfcs/blob/4b502ffcb02fc7019e0dd4b5f866b5f09819cfbe/rfcs/0022-transaction-structure/0022-transaction-structure.md#header-deps).
 
 The live figures match. At mainnet block 21,345,698, live pool deposits are worth exactly the live iCKB supply plus the value of the unredeemed receipts, to the last of the 8 iCKB decimals:
 
