@@ -26,7 +26,7 @@ Found something else that looks wrong? Please report it in private, as [SECURITY
 
 ## Build / Test
 
-[`scripts/README.md`](./scripts/README.md) shows how to rebuild the deployed binaries byte for byte. [`scripts/tests/README.md`](./scripts/tests/README.md) shows how to run the tests. [`proofs/machine-code/README.md`](./proofs/machine-code/README.md) shows what is proven of their machine code, and how to run it. [`scripts/deployment`](./scripts/deployment) holds the deployment of each network.
+[`scripts/README.md`](./scripts/README.md) shows how to rebuild the deployed binaries byte for byte. [`scripts/tests/README.md`](./scripts/tests/README.md) shows how to run the tests. Two proofs go further: [`proofs/machine-code`](./proofs/machine-code/README.md) runs the deployed bytes on unknown values, [`proofs/chain`](./proofs/chain/README.md) follows a model of the scripts over chains of any length. [`scripts/deployment`](./scripts/deployment) holds the deployment of each network.
 
 Building on iCKB? Read [what users and integrators must know](./ICKB-Audit-Report.md#what-users-and-integrators-must-know) first. The [iCKB stack](https://github.com/ickb/stack) has the SDK, the liquidity bot and the app behind ickb.org.
 
