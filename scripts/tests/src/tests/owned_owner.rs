@@ -1,7 +1,9 @@
 use super::*;
 use ckb_testtool::ckb_types::core::HeaderView;
 
+mod claim_limits;
 mod dao_crosswiring;
+mod dao_rules;
 mod foreign_dao_wrapping;
 mod foreign_owner_lock_boundaries;
 mod live_claim_rotation;
@@ -91,4 +93,26 @@ fn melt(env: &Env, tx_byte: u8, owner: Cell) -> TxSpec {
         outputs: vec![],
         header_deps: vec![withdraw_header, deposit_header(1554)],
     }
+}
+
+/// The claim of `melt`'s pair, whose deposit sits at epoch 35 554/1000, paying all to one user cell.
+fn whole_claim(env: &Env) -> TxSpec {
+    let mut spec = melt(env, 7, env.owner(-1));
+    let total = claim_capacity(&spec.inputs[0].cell) + spec.inputs[1].cell.capacity;
+    spec.outputs.push(env.plain(total).into());
+    spec
+}
+
+/// The same claim, its request committed `index` / `length` into `epoch`.
+fn whole_claim_requested_in(env: &Env, (epoch, index, length): (u64, u64, u64)) -> TxSpec {
+    let mut spec = whole_claim(env);
+    let requested = gen_header(2_000_000 + index, SYNTHETIC_WITHDRAW_AR, epoch, 2_000_000, length);
+    spec.inputs[0].header = Some(requested.clone());
+    spec.header_deps[0] = requested;
+    spec
+}
+
+/// The `since` of the point `index` / `length` into `epoch`, counted from genesis.
+fn epoch_since(epoch: u64, index: u64, length: u64) -> u64 {
+    0x20 << 56 | length << 40 | index << 24 | epoch
 }

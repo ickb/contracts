@@ -4,13 +4,11 @@ The suite runs the deployed binaries in `../build/release`. Every transaction th
 
 What the suite holds:
 
-- **Scenarios:** hand-written tests per script, with every attack and boundary case the [security review](../../ICKB-Audit-Report.md) cites.
+- **Scenarios:** hand-written tests per script, for the attacks, boundary cases and limits the [security review](../../ICKB-Audit-Report.md) links to a test.
 - **Fuzzing:** a structured fuzzer, an exhaustive search over small transactions, plus liveness tests for the most extreme states a user can reach.
-- **Chain replay:** every iCKB transaction committed on mainnet / testnet, run again against the code cells the chain used.
+- **Chain replay:** every iCKB transaction committed on mainnet / testnet, run again against the code cells the chain used, under the rules of its own block. Each has to take exactly the cycles the node recorded.
 - **Unreached code:** tests for the machine code nothing else runs, found by tracing [instruction coverage](coverage/README.md).
 - **Golden vectors:** the values the iCKB stack checks its own logic against, from [`../vector-gen`](../vector-gen/README.md).
-
-The header comment of each module explains what it covers.
 
 ## Running
 
@@ -22,5 +20,6 @@ Long runs, best in `--release`:
 - The exhaustive search: `ICKB_EXHAUSTIVE_SHARD=i/n cargo test --locked --release -- --ignored exhaustive_small_scope`, one process per shard.
 - The chain replay: fetch fixtures with `cargo run --locked --release --manifest-path mainnet/Cargo.toml -- fetch ../build/release <dir>`, then `ICKB_MAINNET_FIXTURES=<dir>/fixtures.txt cargo test --locked --release -- --ignored mainnet`.
 - Instruction coverage of the deployed binaries: `coverage/run.sh <work_dir>`, see [`coverage/README.md`](coverage/README.md).
+- The Lean model of the [chain proof](../../proofs/chain/README.md) against the deployed binaries: `../../proofs/chain/run.sh compare`.
 
 The tests build on Rust 1.95, while the contracts keep the 1.74 their deployed bytes need.

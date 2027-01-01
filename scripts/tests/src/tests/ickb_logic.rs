@@ -5,6 +5,7 @@ mod creation_blind_spots;
 mod dao_phase2_batching;
 mod deposit_bounds;
 mod economic_precision;
+mod look_alike_tokens;
 mod mixed_flow_composition;
 mod multi_quantity_receipts;
 mod phase2_headers;
@@ -16,6 +17,8 @@ mod receipt_matching;
 mod receiptless_deposit_blind_spot;
 mod soft_cap;
 mod xudt_amount_limits;
+mod xudt_limits;
+mod xudt_owner_routes;
 mod xudt_owner_witness_fallback;
 
 

@@ -1,0 +1,9 @@
+name = "ickb"
+defaultTargets = ["Ickb"]
+
+[[lean_lib]]
+name = "Ickb"
+
+[[lean_exe]]
+name = "compare"
+root = "Compare"

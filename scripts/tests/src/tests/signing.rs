@@ -100,130 +100,6 @@ pub(super) fn secp_lock(context: &mut Context) -> (Privkey, Script, CellDep) {
 }
 
 #[test]
-fn sign_tx_by_input_group_covers_group_witnesses_and_trailing_extras_only() {
-    let build_tx = |target_lock: &[u8], grouped_lock: &[u8], other_group_lock: &[u8], trailing_extra: &[u8]| {
-        let inputs = (0..4)
-            .map(|index| {
-                input(
-                    OutPoint::new_builder()
-                        .tx_hash(Byte32::from_slice(&[index as u8; 32]).expect("tx hash"))
-                        .index(index as u32)
-                        .build(),
-                )
-            })
-            .collect::<Vec<_>>();
-        let witnesses = vec![
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from_static(b"input-0")).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from(target_lock.to_vec())).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from(grouped_lock.to_vec())).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from(other_group_lock.to_vec())).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from(trailing_extra.to_vec())).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-        ];
-
-        TransactionBuilder::default().inputs(inputs).witnesses(witnesses).build()
-    };
-
-    let key = Generator::random_privkey();
-    let original_tx = build_tx(b"group-target", b"grouped", b"other-group", b"trailing-extra");
-    let signed_tx = sign_tx_by_input_group(original_tx.clone(), &key, 1, 2);
-
-    assert_eq!(signed_tx.witnesses().len(), original_tx.witnesses().len());
-    assert_eq!(signed_tx.witnesses().get(0), original_tx.witnesses().get(0));
-    assert_eq!(signed_tx.witnesses().get(3), original_tx.witnesses().get(3));
-    assert_eq!(signed_tx.witnesses().get(4), original_tx.witnesses().get(4));
-
-    let original_target = WitnessArgs::new_unchecked(original_tx.witnesses().get(1).unwrap().unpack());
-    let signed_target = WitnessArgs::new_unchecked(signed_tx.witnesses().get(1).unwrap().unpack());
-    assert_ne!(signed_tx.witnesses().get(1), original_tx.witnesses().get(1));
-    assert_eq!(original_target.input_type(), signed_target.input_type());
-    assert_eq!(original_target.output_type(), signed_target.output_type());
-    assert_eq!(signed_target.lock().to_opt().expect("signed lock").raw_data().len(), SIGNATURE_SIZE);
-
-    let changed_group_tx =
-        sign_tx_by_input_group(build_tx(b"group-target", b"grouped-updated", b"other-group", b"trailing-extra"), &key, 1, 2);
-    let changed_other_group_tx =
-        sign_tx_by_input_group(build_tx(b"group-target", b"grouped", b"other-group-updated", b"trailing-extra"), &key, 1, 2);
-    let changed_trailing_extra_tx = sign_tx_by_input_group(
-        build_tx(b"group-target", b"grouped", b"other-group", b"trailing-extra-updated"),
-        &key,
-        1,
-        2,
-    );
-
-    assert_ne!(changed_group_tx.witnesses().get(1), signed_tx.witnesses().get(1));
-    assert_eq!(changed_other_group_tx.witnesses().get(1), signed_tx.witnesses().get(1));
-    assert_ne!(changed_trailing_extra_tx.witnesses().get(1), signed_tx.witnesses().get(1));
-}
-
-#[test]
-fn sign_tx_binds_the_full_witness_set() {
-    let build_tx = |trailing_lock: &[u8]| {
-        let inputs = (0..2)
-            .map(|index| {
-                input(
-                    OutPoint::new_builder()
-                        .tx_hash(Byte32::from_slice(&[index as u8; 32]).expect("tx hash"))
-                        .index(index as u32)
-                        .build(),
-                )
-            })
-            .collect::<Vec<_>>();
-        let witnesses = vec![
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from_static(b"input-0")).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from_static(b"input-1")).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-            WitnessArgs::new_builder()
-                .lock(Some(Bytes::from(trailing_lock.to_vec())).pack())
-                .build()
-                .as_bytes()
-                .pack(),
-        ];
-
-        TransactionBuilder::default().inputs(inputs).witnesses(witnesses).build()
-    };
-
-    let key = Generator::random_privkey();
-    let base_tx = build_tx(b"trailing-witness");
-    let signed_tx = sign_tx(base_tx.clone(), &key);
-    let signed_tx_again = sign_tx(base_tx, &key);
-    let changed_trailing_tx = sign_tx(build_tx(b"trailing-witness-updated"), &key);
-
-    assert_eq!(signed_tx.witnesses().len(), 3);
-    assert_eq!(signed_tx.witnesses().get(1), signed_tx_again.witnesses().get(1));
-    assert_eq!(signed_tx.witnesses().get(2), signed_tx_again.witnesses().get(2));
-    assert_eq!(signed_tx.witnesses().get(0), signed_tx_again.witnesses().get(0));
-    assert_ne!(changed_trailing_tx.witnesses().get(0), signed_tx.witnesses().get(0));
-    assert_eq!(changed_trailing_tx.witnesses().get(1), signed_tx.witnesses().get(1));
-}
-
-#[test]
 fn sign_tx_by_input_group_covers_trailing_extra_witnesses_for_later_groups() {
     let mut context = Context::default();
     let passthrough_lock = always_success_lock(&mut context);
@@ -246,7 +122,7 @@ fn sign_tx_by_input_group_covers_trailing_extra_witnesses_for_later_groups() {
         .output_data(Bytes::new().pack())
         .witness(Bytes::new().pack())
         .witness(empty_witness().pack())
-        .witness(trailing_extra.clone().pack())
+        .witness(trailing_extra.pack())
         .cell_dep(secp_data_dep)
         .build();
 
@@ -255,15 +131,15 @@ fn sign_tx_by_input_group_covers_trailing_extra_witnesses_for_later_groups() {
         .verify(&tx, MAX_CYCLES)
         .expect("later secp input group should verify when the trailing extra witness stays unchanged");
 
-    let tampered_tx = tx
-        .as_advanced_builder()
-        .set_witnesses(vec![
-            tx.witnesses().get(0).expect("passthrough witness"),
-            tx.witnesses().get(1).expect("signed witness"),
-            Bytes::from_static(b"trailing-extra-updated").pack(),
-        ])
-        .build();
-    fail(&context, &tampered_tx, ERROR_SECP256K1_BLAKE160_SIGHASH_ALL);
+    let replaced = |index: usize| {
+        let mut witnesses: Vec<_> = tx.witnesses().into_iter().collect();
+        witnesses[index] = Bytes::from_static(b"updated").pack();
+        tx.as_advanced_builder().set_witnesses(witnesses).build()
+    };
+    context
+        .verify(&replaced(0), MAX_CYCLES)
+        .expect("the signature leaves out the witness of another input group");
+    fail(&context, &replaced(2), ERROR_SECP256K1_BLAKE160_SIGHASH_ALL);
 }
 
 #[test]

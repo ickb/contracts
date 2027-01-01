@@ -1,0 +1,15 @@
+[package]
+name = "ickb-proofs"
+version = "0.1.0"
+edition = "2021"
+
+# Standalone on purpose: the empty [workspace] table keeps the solver and the VM out of the
+# Cargo.lock the contracts build from.
+[workspace]
+
+[dependencies]
+blake2b_simd = "1"
+ckb-vm = { version = "=0.24.15", features = ["asm"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+z3 = { version = "=0.25.0", features = ["vendored"] }

@@ -216,6 +216,13 @@ fn many_orders_mint_fill_and_melt_in_one_transaction() {
         refuse(&mut context, underpaid, ERROR_LIMIT_ORDER_DECREASING_VALUE);
     }
 
+    for k in [0, 12, 77, n - 1] {
+        let mut unpaired = melt(&env, 0..n);
+        // Each order is followed by its master.
+        unpaired.inputs.remove(2 * k as usize + 1);
+        refuse(&mut context, unpaired, ERROR_LIMIT_ORDER_INVALID_CONFIGURATION);
+    }
+
     for k in [0, 12, n - 1] {
         let mut misplaced = mint(&env, n);
         // This order points one cell past its master: at the master of the next order, which then
@@ -223,6 +230,48 @@ fn many_orders_mint_fill_and_melt_in_one_transaction() {
         misplaced.outputs[k as usize] = Out::from(mint_order(&env, n as i32 + 1));
         let err_code = if k == n - 1 { ERROR_LIMIT_ORDER_INVALID_CONFIGURATION } else { ERROR_LIMIT_ORDER_SAME_MASTER };
         refuse(&mut context, misplaced, err_code);
+    }
+}
+
+/// `order` with its two ratios, CKB to UDT and UDT to CKB, replaced.
+fn with_ratios(mut order: Cell, ratios: [(u64, u64); 2]) -> Cell {
+    let fields = ratios.map(|(ckb, udt)| [ckb, udt]).concat();
+    order.data[56..88].copy_from_slice(&fields.into_iter().flat_map(u64::to_le_bytes).collect::<Vec<u8>>());
+    order
+}
+
+// An order keeps both its ratios through a fill in either direction: dropping, adding or swapping one
+// is refused, though the taker pays double.
+#[test]
+fn a_fill_keeps_both_ratios_of_its_order() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    let (both, ckb_to_udt, udt_to_ckb) = ([C2U, U2C], [C2U, (0, 0)], [(0, 0), U2C]);
+    let fills = [((ORDER_CKB, 0), (0, 2 * PRICE)), ((0, PRICE), (2 * ORDER_CKB, 0))];
+    for (before, after) in [(both, both), (both, ckb_to_udt), (both, udt_to_ckb), (ckb_to_udt, both), (udt_to_ckb, both), (ckb_to_udt, udt_to_ckb), (udt_to_ckb, ckb_to_udt)] {
+        for ((ckb_in, udt_in), (ckb_out, udt_out)) in fills {
+            let inputs = [with_ratios(order(&env, ckb_in, udt_in, &master_at(0)), before), env.udt(2 * PRICE)].map(In::new);
+            let outputs = [with_ratios(order(&env, ckb_out, udt_out, &master_at(0)), after), env.udt(udt_in + 2 * PRICE - udt_out)];
+            let spec = funded(&env, inputs, outputs);
+            if before == after {
+                commit(&mut context, spec);
+            } else {
+                refuse(&mut context, spec, ERROR_LIMIT_ORDER_DIFFERENT_INFO);
+            }
+        }
+    }
+}
+
+// Either ratio of an order with a single zero side is refused, with or without the other ratio.
+#[test]
+fn an_order_with_half_a_ratio_is_refused() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    for half in [(C2U.0, 0), (0, C2U.1)] {
+        for ratios in [[half, U2C], [half, (0, 0)], [C2U, half], [(0, 0), half]] {
+            let order = with_ratios(mint_order(&env, 1), ratios);
+            refuse(&mut context, funded(&env, [], [order, env.master()]), ERROR_LIMIT_ORDER_INVALID_RATIO);
+        }
     }
 }
 
@@ -346,9 +395,12 @@ fn output_locks_up_to_256_kib_are_read() {
     // Each time the script that stops is the one under test: the type of the receipt, the type of
     // the master, the lock of the pool deposit, the lock of the withdrawal request.
     let stopped_at = ["Outputs[1].Type", "Outputs[1].Type", "Inputs[0].Lock", "Inputs[0].Lock"];
-    for (spec, at) in each_script_runs(&env).into_iter().zip(stopped_at) {
-        let err = refuse(&mut context, with_output_lock(spec, &with_args(&env.user, 262_092)), ERROR_SCRIPT_PANIC);
-        assert!(err.contains(at), "{err}");
+    // 590,000 bytes are about the most a block has room for, and more than the whole heap.
+    for args_len in [262_092, 590_000] {
+        for (spec, at) in each_script_runs(&env).into_iter().zip(stopped_at) {
+            let err = refuse(&mut context, with_output_lock(spec, &with_args(&env.user, args_len)), ERROR_SCRIPT_PANIC);
+            assert!(err.contains(at), "{err}");
+        }
     }
 }
 
@@ -366,6 +418,26 @@ fn own_code_with_args_is_refused_however_long_the_args() {
             refuse(&mut context, with_output_lock(spec.clone(), &own), ERROR_NOT_EMPTY_ARGS);
             refuse(&mut context, funded(&env, [], [Cell { type_: Some(own.clone()), ..env.plain(0) }.sized()]), ERROR_NOT_EMPTY_ARGS);
             refuse(&mut context, funded(&env, [In::new(plain(&own, 0).sized())], []), ERROR_NOT_EMPTY_ARGS);
+        }
+    }
+}
+
+// Under hash type `data` the same code runs on the first VM version, where these binaries jump to a wrong address at their first call. The scripts let a cell locked that way be created, since they only check output locks of their own hash type, but nothing can spend it.
+#[test]
+fn the_same_code_by_hash_type_data_never_runs() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    for script in [&env.ickb, &env.limit_order, &env.owned_owner] {
+        let by_data = script.clone().as_builder().hash_type(ScriptHashType::Data).build();
+        for spec in each_script_runs(&env) {
+            commit(&mut context, with_output_lock(spec, &by_data));
+        }
+        let locked = funded(&env, [In::new(plain(&by_data, 0).sized())], []);
+        let typed = funded(&env, [], [Cell { type_: Some(by_data), ..env.plain(0) }.sized()]);
+        for mut spec in [locked, typed] {
+            assert!(spec.balance());
+            let err = spec.verify(&mut context).expect_err("the first VM version can't run it").to_string();
+            assert!(err.contains("VM Internal Error"), "{err}");
         }
     }
 }
@@ -566,26 +638,31 @@ fn division_rows_take_the_branch_their_label_names() {
 }
 
 // The quotient the script computes on RISC-V equals the one this test computes natively. One unit
-// more is refused. Both hold on every branch of the division, the two correction steps included.
+// more is refused. Both hold on every branch of the division, the two correction steps included. The
+// extra rows end on a comparison of 128-bit numbers whose high halves differ, as about one deposit in
+// 5,000 does.
 #[test]
 fn conversion_division_is_exact_on_every_branch() {
+    const HIGH_HALVES_DIFFER: [(u64, u64); 3] =
+        [(93_763_079_337_976, 12_797_841_466_562_514), (91_169_276_913_490, 10_726_752_354_981_998), (6_798_089_231_490, 17_104_500_878_564_050)];
     let mut context = Context::default();
     let env = Env::new(&mut context);
-    for (_, amount, ar) in DIVISION_ROWS {
+    for (amount, ar) in DIVISION_ROWS.map(|(_, amount, ar)| (amount, ar)).into_iter().chain(HIGH_HALVES_DIFFER) {
         let value = soft_capped_ickb(amount, ar);
         commit(&mut context, redeem(&env, (1, amount), ar, &[], &[value]));
         refuse(&mut context, redeem(&env, (1, amount), ar, &[], &[value + 1]), ERROR_AMOUNT_MISMATCH);
     }
 }
 
-/// The default node limit on the cycles of a transaction it takes into its pool.
+/// The most cycles of a transaction that a node puts back into its pool by itself after a
+/// reorganization, by default.
 const POOL_CYCLES: u64 = 70_000_000;
 
 // `Limit Order` keeps about 8 KB per map node and has 516 KB of heap, so how many orders fit one
 // transaction depends on the order the script meets their masters. In the worst order found 329
 // orders fit, 330 stop the script. Sorted masters fit 382, scattered ones more. That bounds a
 // batch, not an order: each order still mints, fills and melts in a smaller transaction. 329 stay
-// far below the block size and the pool cycles.
+// far below the block size and that limit.
 #[test]
 fn orders_fit_one_transaction_up_to_329_in_the_worst_order_found() {
     let mut context = Context::default();
@@ -608,17 +685,17 @@ fn orders_fit_one_transaction_up_to_329_in_the_worst_order_found() {
 }
 
 // 500 withdrawal requests claimed at once, from one deposit block so one header dep serves them
-// all, stay within what a node takes into its pool. `Owned Owner` itself has room for six times
-// as many; the cycles of 1,000 claims already exceed the pool limit.
+// all, stay within the cycles a node puts back after a reorganization. `Owned Owner` itself has room
+// for five times as many; the cycles of 1,000 claims already exceed that limit.
 #[test]
-fn five_hundred_claims_fit_the_pool_cycle_limit() {
+fn five_hundred_claims_stay_under_70_million_cycles() {
     let mut context = Context::default();
     let env = Env::new(&mut context);
     let keys: Vec<u32> = (0..500).collect();
     assert!(commit(&mut context, claim(&env, &keys)) < POOL_CYCLES);
 }
 
-// `Owned Owner` runs out of heap too, far past any claim a node relays. Owner cells pointing at
+// `Owned Owner` runs out of heap too, at more than five times those 500 claims. Owner cells pointing at
 // 2,628 places in the worst order found stop the script, where 2,627 get the pairing error they
 // deserve; in ascending order the step sits at 3,064. Both outcomes refuse the transaction.
 #[test]

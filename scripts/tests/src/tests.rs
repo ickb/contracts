@@ -12,7 +12,8 @@ use ckb_testtool::ckb_types::{
 use ckb_chain_spec::{consensus::Consensus, ChainSpec};
 use ckb_dao::DaoCalculator;
 use ckb_resource::Resource;
-use ckb_testtool::ckb_types::core::cell::{CellMetaBuilder, ResolvedTransaction};
+use ckb_testtool::ckb_types::core::cell::{CellMeta, CellMetaBuilder, CellProvider, CellStatus, HeaderChecker, ResolvedTransaction};
+use ckb_testtool::ckb_types::core::error::OutPointError;
 use ckb_testtool::ckb_types::core::Capacity;
 use ckb_testtool::context::Context;
 use ckb_traits::CellDataProvider;
@@ -51,13 +52,15 @@ trait VerifyRealistic {
 /// type hash, the DAO lock-size start block and the active hardforks all come from there.
 fn mainnet() -> Arc<Consensus> {
     static MAINNET: OnceLock<Arc<Consensus>> = OnceLock::new();
-    Arc::clone(MAINNET.get_or_init(|| {
-        let spec = ChainSpec::load_from(&Resource::bundled("specs/mainnet.toml".to_string())).expect("mainnet spec");
-        Arc::new(spec.build_consensus().expect("mainnet consensus"))
-    }))
+    Arc::clone(MAINNET.get_or_init(|| bundled_consensus("specs/mainnet.toml")))
 }
 
-/// `DaoScriptSizeVerifier` takes its loader by value; this lends it the context.
+fn bundled_consensus(spec: &str) -> Arc<Consensus> {
+    let spec = ChainSpec::load_from(&Resource::bundled(spec.to_string())).expect("bundled spec");
+    Arc::new(spec.build_consensus().expect("bundled consensus"))
+}
+
+/// Lends the context to the node code that takes its loader by value or resolves cells through it.
 struct Loaded<'a>(&'a Context);
 
 impl CellDataProvider for Loaded<'_> {
@@ -67,6 +70,28 @@ impl CellDataProvider for Loaded<'_> {
 
     fn get_cell_data_hash(&self, out_point: &OutPoint) -> Option<Byte32> {
         self.0.get_cell_data_hash(out_point)
+    }
+}
+
+/// A live cell as the node resolves it, with its block when it has one.
+fn cell_meta(context: &Context, out_point: &OutPoint, cell: &CellOutput, data: &Bytes) -> CellMeta {
+    let mut meta = CellMetaBuilder::from_cell_output(cell.clone(), data.clone()).out_point(out_point.clone());
+    if let Some(info) = context.transaction_infos.get(out_point) {
+        meta = meta.transaction_info(info.clone());
+    }
+    meta.build()
+}
+
+impl CellProvider for Loaded<'_> {
+    fn cell(&self, out_point: &OutPoint, _eager_load: bool) -> CellStatus {
+        let Some((cell, data)) = self.0.cells.get(out_point) else { return CellStatus::Unknown };
+        CellStatus::live_cell(cell_meta(self.0, out_point, cell, data))
+    }
+}
+
+impl HeaderChecker for Loaded<'_> {
+    fn check_valid(&self, block_hash: &Byte32) -> Result<(), OutPointError> {
+        self.0.headers.contains_key(block_hash).then_some(()).ok_or_else(|| OutPointError::InvalidHeader(block_hash.clone()))
     }
 }
 
@@ -91,7 +116,10 @@ impl VerifyRealistic for Context {
     fn verify_where_node_also_rejects(&self, tx: &TransactionView, max_cycles: u64, node_rule: &str) -> Result<u64, Error> {
         let rejection = self.node_rejection(tx).expect("the node accepts this transaction, so verify it with verify");
         assert!(rejection.contains(node_rule), "the node rejects this transaction for another reason: {rejection}");
-        self.verify_tx(tx, max_cycles)
+        let cycles = self.verify_tx(tx, max_cycles)?;
+        let violations = fuzz::check_invariants(self, tx);
+        assert!(violations.is_empty(), "the scripts accept a transaction that breaks an invariant: {violations:?}");
+        Ok(cycles)
     }
 
     /// Why the node would reject `tx` before or after its scripts, if it would. Time-dependent
@@ -108,11 +136,7 @@ impl VerifyRealistic for Context {
             if cell.is_lack_of_capacity(Capacity::bytes(data.len()).expect("data length")).expect("occupied capacity") {
                 return Some(format!("input {index} holds less than its occupied capacity"));
             }
-            let mut meta = CellMetaBuilder::from_cell_output(cell.clone(), data.clone()).out_point(out_point.clone());
-            if let Some(info) = self.transaction_infos.get(&out_point) {
-                meta = meta.transaction_info(info.clone());
-            }
-            inputs.push(meta.build());
+            inputs.push(cell_meta(self, &out_point, cell, data));
         }
         // The node's resolver rejects a transaction that spends one cell twice.
         let mut spent: Vec<_> = inputs.iter().map(|meta| meta.out_point.clone()).collect();
@@ -314,7 +338,13 @@ const ERROR_SCRIPT_MISUSE: i8 = 6;
 const ERROR_LENGTH_NOT_ENOUGH: i8 = 3;
 const ERROR_AMOUNT_MISMATCH: i8 = 11;
 const ERROR_AMOUNT_UNREASONABLY_BIG: i8 = 12;
+const ERROR_DAO_ARGS: i8 = -2;
+const ERROR_DAO_SYSCALL: i8 = -4;
+const ERROR_DAO_WITNESS_TOO_LONG: i8 = -12;
 const ERROR_DAO_INVALID_WITHDRAW_BLOCK: i8 = -14;
+const ERROR_DAO_INCORRECT_CAPACITY: i8 = -15;
+const ERROR_DAO_INCORRECT_EPOCH: i8 = -16;
+const ERROR_DAO_INCORRECT_SINCE: i8 = -17;
 const ERROR_DAO_INVALID_WITHDRAWING_CELL: i8 = -20;
 const ERROR_LIMIT_ORDER_INVALID_CONFIGURATION: i8 = 21;
 const ERROR_LIMIT_ORDER_DIFFERENT_INFO: i8 = 16;
@@ -338,6 +368,7 @@ const ERROR_OWNED_OWNER_NOT_WITHDRAW_REQUEST: i8 = 6;
 const ERROR_OWNED_OWNER_SCRIPT_MISUSE: i8 = 7;
 const ERROR_OWNED_OWNER_MISMATCH: i8 = 8;
 const ERROR_XUDT_AMOUNT: i8 = -52;
+const ERROR_XUDT_TOO_MANY_LOCK: i8 = 56;
 const ERROR_SECP256K1_BLAKE160_SIGHASH_ALL: i8 = -31;
 
 fn assert_script_error(err: Error, err_code: i8) {
@@ -442,6 +473,13 @@ fn release_binary_hashes_match_deployment_references() {
                 .expect("xudt deployment hash"),
         )
         .expect("byte32")
+    );
+    // The scripts name the DAO by type hash, so nothing else here would notice other bytes. These are
+    // the ones of mainnet's genesis cell.
+    let dao = ckb_system_scripts::BUNDLED_CELL.get("specs/cells/dao").expect("bundled dao");
+    assert_eq!(
+        hex::encode(CellOutput::calc_data_hash(&dao).as_slice()),
+        "32064a14ce10d95d4b7343054cc19d73b25b16ae61a6c681011ca781a60c7923"
     );
 }
 

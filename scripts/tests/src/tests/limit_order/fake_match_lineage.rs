@@ -60,3 +60,42 @@ fn foreign_token_fake_order_with_arbitrary_info_can_strand_real_order() {
     }
     .fail(&mut context, ERROR_LIMIT_ORDER_INVALID_CONFIGURATION);
 }
+
+// A fake order with the token and terms of the real one, melted through the real master: the real
+// order then fills for anyone and melts for no one, and so does each order it continues into.
+#[test]
+fn stranded_real_order_still_fills_but_never_melts() {
+    let mut context = Context::default();
+    let env = Env::new(&mut context);
+    let order = |capacity: u64, data: Bytes| Cell { type_: Some(env.xudt.clone()), ..env.order(capacity, data) };
+    let minted = TxSpec {
+        inputs: vec![In::new(env.plain(1_700 * CKB))],
+        outputs: vec![order(1_500 * CKB, order_data_mint(0, 1, (1, 1))).into(), env.master().into()],
+        ..Default::default()
+    }
+    .accept(&mut context, "the real order and its master should mint");
+    let (real_order, master) = (minted[0].clone(), minted[1].clone());
+
+    let fake = TxSpec {
+        inputs: vec![In::new(env.plain(1_600 * CKB))],
+        outputs: vec![order(1_500 * CKB, order_data_match(0, &master.out_point, (1, 1))).into()],
+        ..Default::default()
+    }
+    .accept(&mut context, "a fake order is created where limit_order is only an output lock");
+    TxSpec { inputs: vec![fake[0].clone(), master.clone()], outputs: vec![env.plain(1_500 * CKB).into()], ..Default::default() }
+        .accept(&mut context, "the fake order should melt with the real master");
+
+    TxSpec { inputs: vec![real_order.clone()], outputs: vec![env.plain(1_500 * CKB).into()], ..Default::default() }
+        .fail(&mut context, ERROR_LIMIT_ORDER_INVALID_CONFIGURATION);
+    let filled = TxSpec {
+        inputs: vec![real_order, In::new(env.udt(u128::from(100 * CKB))), In::new(env.plain(200 * CKB))],
+        outputs: vec![
+            order(1_400 * CKB, order_data_match(u128::from(100 * CKB), &master.out_point, (1, 1))).into(),
+            env.plain(300 * CKB).into(),
+        ],
+        ..Default::default()
+    }
+    .accept(&mut context, "anyone should still fill the stranded order at its price");
+    TxSpec { inputs: vec![filled[0].clone()], outputs: vec![env.plain(1_400 * CKB).into()], ..Default::default() }
+        .fail(&mut context, ERROR_LIMIT_ORDER_INVALID_CONFIGURATION);
+}
