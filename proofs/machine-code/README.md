@@ -41,7 +41,7 @@ Three details differ from what a reader of the source may expect:
 
 - The solver, the executor and the statements themselves are right. The checks below test the executor. The statements are there to read.
 - The VM runs RISC-V instructions as specified. The checks cover VM versions 1 and 2 of ckb-vm 0.24.15, no later ones.
-- The node answers a hash with 32 bytes and a capacity with 8. Its scripts are valid molecule. All else it says may be anything.
+- The node answers a hash with 32 bytes and a capacity with 8. Its scripts are valid molecule. A script longer than 256 bytes takes a second call, which gives the rest of the same script. All else it says may be anything.
 - A script starts with its `.bss` zeroed. Nothing changes its code or constants. Its stack doesn't grow into the heap.
 
 **Argued by hand**, each step being proven but not the sentence that joins them:
