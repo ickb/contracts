@@ -1,5 +1,5 @@
 //! What a full run proved: the statements, and exactly which instructions ran in their proofs.
-use crate::checks::controls::CONTROLS;
+use crate::checks::{controls::CONTROLS, stack};
 use crate::claims::proofs;
 use crate::engine::decode::Op;
 use crate::engine::*;
@@ -117,7 +117,7 @@ pub fn print(files: &Files, outcomes: &[Outcome]) -> bool {
     failed == 0 && proven.len() == all && caught == CONTROLS.len() && loose.is_empty() && !overwritten
 }
 
-/// Looks up each address of scripts.rs in the files scripts/tests/coverage links with names.
+/// Looks up each address of scripts.rs, and each function the stack check finds called, in the files scripts/tests/coverage links with names.
 pub fn print_symbols(directory: &str) -> bool {
     let mut right = true;
     for script in SCRIPTS {
@@ -128,6 +128,13 @@ pub fn print_symbols(directory: &str) -> bool {
             let name = names.get(&at);
             right &= name.is_some();
             println!("  {at:x} {function}: {}", name.map_or("NO FUNCTION STARTS HERE", String::as_str));
+        }
+        let (called, deepest) = stack::functions(&Files::deployed(), script);
+        println!("  the calls that take the most stack:");
+        for at in called.iter().filter(|at| deepest.contains(at) || !names.contains_key(at)) {
+            let name = names.get(at);
+            right &= name.is_some();
+            println!("  {at:x}: {}", name.map_or("NO FUNCTION STARTS HERE", String::as_str));
         }
     }
     right
