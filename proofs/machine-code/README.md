@@ -6,7 +6,7 @@ A test runs a script on some inputs. A proof here covers all of them: it takes t
 
 - **Unknown values:** an [executor](src/engine/exec.rs) runs the machine code with symbols instead of numbers. An addition of two unknowns gives the term `a + b`. At a branch that depends on an unknown it follows both sides and remembers the condition of each.
 - **The solver:** at the end of each path stands a claim, such as one register holding the number in bytes 0 to 4 of the data. [z3](https://github.com/Z3Prover/z3) shows that no values on this path break the claim. If some do, it names them.
-- **Any number of cells:** a loop runs for one turn, from a state where everything is unknown but what the loop relies on. The turn has to end in such a state again, so it stands for all turns. Trees of any height work the same way, one level at a time.
+- **Any number of cells:** a loop runs for one turn, from a state where everything is unknown but what the loop relies on. The turn has to end in such a state again, so it stands for all turns. Trees of any height work the same way, one level at a time, and so do copies of any length.
 - **Function by function:** where a function calls another one with a proof of its own, the call stands for what that proof says.
 
 ## What Is Proven
@@ -20,18 +20,20 @@ A test runs a script on some inputs. A proof here covers all of them: it takes t
 | Limit Order: order data, its checks, mint, match and melt | `main` | [`orders.rs`](src/claims/orders.rs) | any number of cells |
 | 256-bit add, subtract, multiply, compare | `C256` | [`math256.rs`](src/claims/math256.rs) | an overflow panics |
 | Owned Owner: one owner for each withdrawal request | `main` | [`owners.rs`](src/claims/owners.rs) | any number of cells |
-| All three: the hash of the running script, no args on it nor on an output lock with its code | `load_script_hash`, `has_empty_args` | [`identity.rs`](src/claims/identity.rs) | args up to 300 bytes |
+| All three: the hash of the running script, no args on it nor on an output lock with its code | `load_script_hash`, `has_empty_args` | [`identity.rs`](src/claims/identity.rs) | args of any length, a panic if the memory runs out |
 | maps: search, insert, take all out in order | `BTreeMap::entry`, `or_insert`, `IntoIter` | [`map_search.rs`](src/claims/map_search.rs), [`map_insert.rs`](src/claims/map_insert.rs), [`map_iterate.rs`](src/claims/map_iterate.rs) | trees of any height |
 | memory: blocks in use never overlap | `buddy_alloc` | [`allocator.rs`](src/claims/allocator.rs) | all 16,288 blocks per script |
-| copy, fill, compare, move | `memcpy`, `memset`, `memcmp`, `memmove` | [`c_routines.rs`](src/claims/c_routines.rs) | the lengths the scripts use |
+| copy, fill | `memcpy`, `memset` | [`any_length.rs`](src/claims/any_length.rs), [`c_routines.rs`](src/claims/c_routines.rs) | any length |
+| compare, move | `memcmp`, `memmove` | [`c_routines.rs`](src/claims/c_routines.rs) | the lengths the scripts use |
 | a panic ends with exit code -1 | `panic`, `panic_fmt`, `handle_alloc_error` | [`stops.rs`](src/claims/stops.rs) | |
 
 The proofs run every instruction of the three `main` functions but 30. Those belong to overflow and bounds checks that no path reaches. Exit codes come in the order of the source. Each syscall asks for the cell, field and offset the source asks for.
 
-Two details differ from what a reader of the source may expect:
+Three details differ from what a reader of the source may expect:
 
 - Order data longer than 89 bytes exits with 3, shorter data with 4.
 - Limit Order and Owned Owner panic when a lock or type hash fails to load, unless it is the end of the cells.
+- All three panic on args too long for the heap: above 131,068 bytes on this script or on an output lock with its code, above 262,091 bytes on any other output lock. That only refuses the transaction. The proof allows a panic wherever the memory runs out. The two numbers come from runs in ckb-vm at every length where the code needs a larger block, a byte below and a byte above ([`functions.rs`](src/checks/functions.rs)).
 
 ## What Isn't Proven
 
@@ -45,9 +47,10 @@ Two details differ from what a reader of the source may expect:
 **Argued by hand**, each step being proven but not the sentence that joins them:
 
 - One loop turn stands for all, one tree level for all, one call of the iteration or the allocator for any sequence of calls. For the allocator, a check visits every state of a few small heaps.
+- In `memcpy` and `memset`, the bytes written before the loop, by its turns and after it lie end to end.
 - The steps of the division add up to `quotient * divisor + rest = dividend`.
 
-**Left out:** args longer than 300 bytes, the text a panic prints, other uses of `memmove`, cycle limits and stack depth.
+**Left out:** the text a panic prints, other uses of `memmove`, cycle limits and stack depth.
 
 **Not true:** blocks of up to 64 bytes aren't aligned as asked. The small heap starts 2 bytes past a multiple of 8, so a list of 24 or 48 bytes that asks for 8 lies at such an address. Rust forbids that. ckb-vm loads and stores at any address. The proofs run the code that uses these lists at every address, so it changes nothing in these binaries.
 
@@ -79,7 +82,7 @@ cargo run --release -- ickb_totals
 
 ## Seeing It Fail
 
-A proof that can't fail shows nothing. Each of the 16 [controls](src/checks/controls.rs) changes one instruction in a copy of a script, such as a carry or a comparison. The proof has to fail on the copy, at the statement about that instruction. Then ckb-vm has to give a wrong result on it, while the deployed bytes give the right one for the same input:
+A proof that can't fail shows nothing. Each of the 19 [controls](src/checks/controls.rs) changes one instruction in a copy of a script, such as a carry or a comparison. The proof has to fail on the copy, at the statement about that instruction. Then ckb-vm has to give a wrong result on it, while the deployed bytes give the right one for the same input:
 
 ```bash
 cargo run --release -- "control 0"

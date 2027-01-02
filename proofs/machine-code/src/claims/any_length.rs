@@ -33,7 +33,10 @@ fn registers_hold(s: &State, registers: &[(usize, Value)], what: &str) {
 fn copied(s: &State, to: &Block, from: &Block, bytes: Range<i64>) {
     let n = (bytes.end - bytes.start) as usize;
     assert!(s.written(to) == bytes.clone().collect() && s.written(from).is_empty(), "writes bytes {bytes:?}");
-    assert!(same_cells(&s.cells(&to.at(bytes.start), n), &s.cells(&from.at(bytes.start), n)), "the bytes of the source");
+    assert!(
+        same_cells(&s.cells(&to.at(bytes.start), n), &s.cells(&from.at(bytes.start), n)),
+        "the bytes of the source"
+    );
 }
 
 // --- memcpy ----------------------------------------------------------------------------------------------------------
@@ -173,13 +176,8 @@ fn prove_memcpy(code: &Code) -> Statement {
         }
         // the last bytes: k counts the last turn too
         let last_turn = (&k - 16u64).simplify();
-        let path = vec![
-            whole.clone(),
-            k.bvuge(16u64),
-            in_range(&k),
-            left(&last_turn).bvugt(l.more),
-            left(&k).bvule(l.more),
-        ];
+        let path =
+            vec![whole.clone(), k.bvuge(16u64), in_range(&k), left(&last_turn).bvugt(l.more), left(&k).bvule(l.more)];
         let turns = alu(Alu::Srl, &alu(Alu::Add, &(&n).into(), &(-20).into()), &4.into());
         let done = alu(Alu::Sll, &alu(Alu::Add, &turns, &1.into()), &4.into());
         // each sum in the order of the code: the executor finds a place by rewriting alone
@@ -199,7 +197,8 @@ fn prove_memcpy(code: &Code) -> Statement {
             case("the last bytes after shifted words");
         }
     }
-    let text = "copies exactly n bytes and returns the destination, for all contents, every n, all addresses, blocks apart";
+    let text =
+        "copies exactly n bytes and returns the destination, for all contents, every n, all addresses, blocks apart";
     let mut statement = Statement::new("memcpy_any", text).with(code.script, [&ex]);
     statement.proves.insert((Routine::Memcpy, 0, ANY_LENGTH));
     statement
@@ -291,6 +290,10 @@ fn prove_memset(code: &Code) -> Statement {
 }
 
 pub fn prove(files: &Files) -> Vec<Statement> {
-    let code = shared(files);
-    vec![prove_memcpy(&code), prove_memset(&code)]
+    prove_one(&shared(files))
+}
+
+/// For one script alone: a control changes only one.
+pub fn prove_one(code: &Code) -> Vec<Statement> {
+    vec![prove_memcpy(code), prove_memset(code)]
 }

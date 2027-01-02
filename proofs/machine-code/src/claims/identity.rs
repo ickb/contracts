@@ -402,11 +402,7 @@ fn prove_token(code: &Code) -> Statement {
     let (logic, hashed) = (unknown_bytes("logic_hash", 32), unknown_bytes("hashed", 32));
     let xudt: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&XUDT_CODE_HASH[2 * i..2 * i + 2], 16).unwrap()).collect();
     let args = [&logic[..], &known_bytes(&OWNER_FLAGS)].concat();
-    let token = [
-        table(&known_bytes(&xudt), &number(DATA1 as u128, 8), &number(args.len() as u128, 64)),
-        args,
-    ]
-    .concat();
+    let token = [table(&known_bytes(&xudt), &number(DATA1 as u128, 8), &number(args.len() as u128, 64)), args].concat();
     assert_eq!(token.len(), LENGTH);
     let answer = hashed.clone();
     // its input is checked, its output is some 32 bytes: token_hash.rs proves which

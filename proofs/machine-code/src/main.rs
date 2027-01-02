@@ -62,6 +62,10 @@ fn jobs() -> Vec<Job> {
     }
     check("fusion controls".into(), Box::new(|_| checks::fusion::check_controls()));
     check("functions".into(), Box::new(|files| checks::functions::check(files, 20_000)));
+    for part in 0..checks::functions::LENGTH_PARTS {
+        let name = format!("lengths, part {} of {}", part + 1, checks::functions::LENGTH_PARTS);
+        check(name, Box::new(move |files| checks::functions::check_lengths(files, part)));
+    }
     check("maps".into(), Box::new(|files| checks::maps::check(files, 150)));
     check("allocator".into(), Box::new(|files| checks::allocator::check(files, 100_000)));
     for n in 0..CONTROLS.len() {
