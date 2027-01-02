@@ -24,7 +24,7 @@ Each holds whenever its owning script runs. The one live issue, the known `Limit
 
 The evidence binds to the code on chain: a byte-exact rebuild gives back the deployed binaries from this source. Every accepted transaction in the suite (hand-written scenarios, a structured fuzzer, an exhaustive small-scope search) goes through the same transaction verifiers the node runs, plus an invariant oracle. So does every committed transaction that touches the iCKB scripts, up to the blocks [Chain Replay](#chain-replay) names. None breaks an invariant. Two [proofs](#proofs) go further: the deployed machine code does what the source says for every amount, and the pool stays backed on chains of any length, in a model of the scripts.
 
-Mutation testing measures how much a clean run proves. A trace of part of these runs shows which machine code they execute. The reachable parts it showed untested now have tests, while a reading of the rest found none that could change a verdict. The compiled-in dependencies and the known defects of the compiler were checked against the same bytes. Liveness tests show that the most extreme states users reach through the scripts stay spendable within one block.
+Mutation testing measures how much a clean run proves. A trace of part of these runs shows which machine code they execute. The reachable parts it showed untested now have tests, while a reading of the rest found none that could change a verdict. The compiled-in dependencies were judged from their code. The known defects of the compiler were checked against the same bytes, though a few hundred reports stay [undecided](#compiler-defects). Liveness tests show that the most extreme states users reach through the scripts stay spendable within one block.
 
 ## Findings Summary
 
@@ -196,7 +196,7 @@ Random cases can miss a narrow combination, so [the exhaustive search](scripts/t
 All amounts derive from one deposit block whose accumulated rate makes conversions round down.
 
 - **Result:** 37,797,412 transactions. Of these, the node would reject 6,917,397 and the scripts reject 30,643,433. The scripts accept 236,582, none breaking an invariant.
-- **Coverage:** every valid flow archetype is accepted somewhere, including phase-2 claims, withdrawals at the bounds and receipt redemption at the soft cap and at the maximum. These invalid archetypes are never accepted: an empty receipt, a receipt one shannon off its deposits, an owner two cells from its owned cell, receipts and owners of a sibling script. Deposits outside the bounds are accepted only where `iCKB Logic` doesn't run: the documented receiptless blind spot.
+- **Coverage:** every valid flow archetype is accepted somewhere, including phase-2 claims, withdrawals at the bounds and receipt redemption at the soft cap and at the maximum. These invalid archetypes are never accepted: an empty receipt, a receipt one shannon off its deposits, receipts and owners of a sibling script. An owner two cells before its owned cell isn't accepted here either, but only because that valid layout needs more cells than the search has. Deposits outside the bounds are accepted only where `iCKB Logic` doesn't run: the documented receiptless blind spot.
 - **Cost:** about 2 hours as 20 parallel shards in `--release` on a 12-core laptop, `ICKB_EXHAUSTIVE_SHARD=i/20`. The default suite runs a small slice as a health check.
 
 ### Chain Replay
@@ -282,7 +282,7 @@ A defect in a library compiled into the binaries would be a defect in the contra
 - **uint 0.9.5 and primitive-types 0.12.2:** the add, subtract, multiply, compare and conversions the scripts use don't change behavior up to `uint` 0.10.2 and `primitive-types` 0.14.0.
 - **molecule 0.7.5 and ckb-gen-types 0.112.1:** `ckb-gen-types` 1.1.2 and `molecule` 0.9.2 change nothing the scripts run. The one advisory of molecule, [RUSTSEC-2021-0103](https://rustsec.org/advisories/RUSTSEC-2021-0103.html), was fixed in 0.7.2.
 - **ckb-hash 0.112.1 and blake2b-ref 0.3.1:** `ckb-hash` 1.1.1 changes nothing the scripts run; `blake2b-ref` has no later release. The deployed hash is [proven](#proofs) for the one script `iCKB Logic` hashes, the iCKB token. The open [blake2b-ref.rs#3](https://github.com/jjyr/blake2b-ref.rs/issues/3) is an automated note on a byte reader that reads within the buffers it is given.
-- **The rest of the tree:** the scripts call no code of `byteorder`, `hex`, `fixed-hash` and `gcd`, all at their latest release. `crunchy`, `cfg-if` and `static_assertions` only act at compile time.
+- **The rest of the tree:** the scripts call no code of `byteorder`, `hex`, `fixed-hash` and `gcd`, all at their latest release on that date. `crunchy`, `cfg-if` and `static_assertions` only act at compile time.
 - **Rust standard library:** the scripts reach a small part of it. Later fixes there only restructure code or add debug checks. The real bugs fixed since sit in functions these binaries don't contain, such as `Vec::insert`. The later fixes to the sorted map concern `append`, cursors, custom allocators and panic safety, while the scripts only insert, then consume. The 128-bit division has the same algorithm today. No open report found applies.
 
 ### Compiler Defects
@@ -385,7 +385,7 @@ The product always fits in `u128` ([Arithmetic Bounds](#arithmetic-bounds)). Int
 
 ## Invariant 2: Receipts Match Deposits
 
-Every receipt created counts pool deposits created in the same transaction, one for one per amount, each within 1,000 to 1,000,000 CKB.
+Every receipt created counts pool deposits created in the same transaction, one for one per amount, each with 1,000 to 1,000,000 CKB of unused capacity.
 
 ### The Rule
 
@@ -415,7 +415,7 @@ The bounds are part of the output check. It runs only when the creating transact
 
 ## Invariant 3: Limit Orders Keep Their Value
 
-An order spent without its master continues into exactly one order with the same master and info. Its value at its own ratio doesn't decrease. Its fill respects the minimum match. Masters move only with their orders.
+An order spent without its master continues into exactly one order with the same master and info. Its value at its own ratio doesn't decrease. Its fill respects the minimum match. A master moves only with an order that names it, which can be a fake one ([LO-01](#limits-lo-01)).
 
 ### The Rule
 
