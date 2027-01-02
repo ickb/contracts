@@ -7,6 +7,7 @@ pub mod nodes;
 pub mod proof;
 pub mod scripts;
 pub mod source;
+pub mod stack;
 pub mod syscalls;
 pub mod terms;
 
