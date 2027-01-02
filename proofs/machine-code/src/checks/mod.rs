@@ -6,6 +6,8 @@ pub mod functions;
 pub mod fusion;
 pub mod maps;
 pub mod random;
+pub mod stack;
+pub mod stack_trace;
 pub mod vm;
 
 /// What a check looked at, and what was wrong.
