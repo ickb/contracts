@@ -23,11 +23,11 @@ A test runs a script on some inputs. A proof here covers all of them: it takes t
 | All three: the hash of the running script, no args on it nor on an output lock with its code | `load_script_hash`, `has_empty_args` | [`identity.rs`](src/claims/identity.rs) | args of any length, a panic if the memory runs out |
 | maps: search, insert, take all out in order | `BTreeMap::entry`, `or_insert`, `IntoIter` | [`map_search.rs`](src/claims/map_search.rs), [`map_insert.rs`](src/claims/map_insert.rs), [`map_iterate.rs`](src/claims/map_iterate.rs) | trees of any height |
 | memory: blocks in use never overlap | `buddy_alloc` | [`allocator.rs`](src/claims/allocator.rs) | all 16,288 blocks per script |
-| copy, fill | `memcpy`, `memset` | [`any_length.rs`](src/claims/any_length.rs), [`c_routines.rs`](src/claims/c_routines.rs) | any length |
+| copy, fill | `memcpy`, `memset` | [`any_length.rs`](src/claims/any_length.rs), [`c_routines.rs`](src/claims/c_routines.rs) | any length, source and destination apart |
 | compare, move | `memcmp`, `memmove` | [`c_routines.rs`](src/claims/c_routines.rs) | the lengths the scripts use |
 | a panic ends with exit code -1 | `panic`, `panic_fmt`, `handle_alloc_error` | [`stops.rs`](src/claims/stops.rs) | |
 
-The stack stays clear of the heap: from the bytes, it takes at most 3,296 bytes in iCKB Logic, 6,656 in Limit Order, 2,080 in Owned Owner. There is room for 3.5 million ([`stack.rs`](src/engine/stack.rs)). The deepest runs of the test suite come within 512, 144 and 400 bytes of that.
+The stack stays clear of the heap: from the bytes, it takes at most 3,296 bytes in iCKB Logic, 6,656 in Limit Order, 2,080 in Owned Owner. There is room for 3.5 million ([`stack.rs`](src/engine/stack.rs)). The deepest runs of the test suite come within 512, 144 and 400 bytes of that: `cargo run --release -- trace <directory>` records them again.
 
 The proofs run every instruction of the three `main` functions but 30. Those belong to overflow and bounds checks that no path reaches. Exit codes come in the order of the source. Each syscall asks for the cell, field and offset the source asks for.
 
@@ -94,7 +94,7 @@ This one makes the fee above the soft cap an eleventh instead of a tenth.
 
 The tools have checks of their own against ckb-vm, with its assembly engine and, but for the maps and the allocator, its interpreter too: each distinct instruction of the scripts ([`executor.rs`](src/checks/executor.rs)), whole functions on random inputs ([`functions.rs`](src/checks/functions.rs), [`maps.rs`](src/checks/maps.rs), [`allocator.rs`](src/checks/allocator.rs)), plus each group of instructions ckb-vm runs as one ([`fusion.rs`](src/checks/fusion.rs)). The last one is a proof too: some such groups give another result than their instructions, but these scripts hold none of those.
 
-The [stack check](src/checks/stack.rs) has eight controls: copies of Limit Order with a frame too large, one that just fits, a function that calls itself and others that leave the bound unknown. `cargo run --release -- "check stack"` shows each with what ckb-vm makes of it.
+The [stack check](src/checks/stack.rs) has nine controls: copies of Limit Order with a frame too large, one that just fits, a function that calls itself and others that leave the bound unknown. `cargo run --release -- "check stack"` shows each with what ckb-vm makes of it.
 
 ## Where the Functions Are
 

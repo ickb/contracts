@@ -13,7 +13,7 @@
 //!
 //! - A store through an address worked out while running hits no return address on the stack.
 //! - An index into a table of jumps is one of its entries, as nothing at the jump checks it. Each script has one such
-//!   jump, in `Error::from(SysError)`, and the proofs of the main functions find only its five kinds of errors there.
+//!   jump, in `Error::from(SysError)`, and the proofs of the functions that lead there find only its five kinds of errors.
 use super::decode::{Instruction, Op};
 use super::exec::{Elf, A0, A7, RA, SP};
 use super::terms::{alu, Alu};
@@ -133,6 +133,9 @@ impl Stack {
                 if let Stack(place) = add(elf, a, Number(imm as u64)) {
                     if place < s.sp() {
                         return wrong("a store below sp");
+                    }
+                    if place + bytes > 0 {
+                        return wrong("a store into the frame of the caller");
                     }
                     s.saved.retain(|word| word + 8 <= place || place + bytes <= *word);
                     if bytes == 8 && b == Return {

@@ -17,11 +17,12 @@ fn inside(pc: u64, registers: &[(usize, Value)], path: Vec<Bool>) -> State {
     s
 }
 
-/// What no instruction of a routine touches.
-fn frame_kept(s: &State, returns: &Value) {
+/// What no instruction of a routine touches, and no writes but to these blocks.
+fn frame_kept(s: &State, returns: &Value, blocks: &[&Block]) {
     assert!(s.regs[A0].same(returns), "what it returns");
     assert!(s.regs[RA].same(RETURN) && s.regs[SP].same(Block::stack().at(0)), "the way back");
     assert!(S.iter().all(|r| s.regs[*r] == saved(*r)) && s.written(&Block::stack()).is_empty(), "registers and stack");
+    assert!(s.memory.keys().all(|b| blocks.contains(&b) || s.written(b).is_empty()), "writes to another block");
 }
 
 fn registers_hold(s: &State, registers: &[(usize, Value)], what: &str) {
@@ -77,7 +78,7 @@ fn prove_memcpy(code: &Code) -> Statement {
                 case("no loop");
                 continue;
             }
-            frame_kept(&s, &to.at(0).into());
+            frame_kept(&s, &to.at(0).into(), &[&to, &from]);
             holds(&n.bvuge(written as u64), &s.path, "no more than all bytes");
             let l = shifted.iter().find(|l| l.turn == s.pc);
             // the loop goes by where the source is aligned
@@ -113,7 +114,7 @@ fn prove_memcpy(code: &Code) -> Statement {
     let cursor = |k: &Bv| [(A4, (&f + k).into()), (A3, (&t + k).into())];
     ex.places = places.clone();
     for s in ex.run(inside(test, &[&fixed[..], &cursor(&k)].concat(), vec![whole.clone(), k.bvule(&n)])) {
-        frame_kept(&s, &returns);
+        frame_kept(&s, &returns, &[&to, &from]);
         registers_hold(&s, &fixed, "what a turn leaves alone");
         if s.pc == test {
             registers_hold(&s, &cursor(&k16), "16 bytes on");
@@ -138,7 +139,7 @@ fn prove_memcpy(code: &Code) -> Statement {
     }
     for s in ex.run(inside(over, &fixed, path)) {
         returned_writing(&s, &[&to]);
-        frame_kept(&s, &returns);
+        frame_kept(&s, &returns, &[&to, &from]);
         let written = s.written(&to).len() as i64;
         copied(&s, &to, &from, 0..written);
         holds(&(&n - &k).eq(written as u64), &s.path, "the last bytes");
@@ -158,7 +159,7 @@ fn prove_memcpy(code: &Code) -> Statement {
         s.regs[A6] = s.load(&from.at(0), 4, true);
         ex.places = places.clone();
         for s in ex.run(s) {
-            frame_kept(&s, &returns);
+            frame_kept(&s, &returns, &[&to, &from]);
             registers_hold(&s, &fixed, "what a turn leaves alone");
             copied(&s, &to, &from, l.ahead..l.ahead + 16);
             holds(&in_range(&k16), &s.path, "no more than all bytes");
@@ -190,7 +191,7 @@ fn prove_memcpy(code: &Code) -> Statement {
         }
         for s in ex.run(inside(l.over, &fixed, path)) {
             returned_writing(&s, &[&to]);
-            frame_kept(&s, &returns);
+            frame_kept(&s, &returns, &[&to, &from]);
             let end = l.ahead + s.written(&to).len() as i64;
             copied(&s, &to, &from, l.ahead..end);
             holds(&(&n - &k).eq(end as u64), &s.path, "the last bytes");
@@ -248,7 +249,7 @@ fn prove_memset(code: &Code) -> Statement {
                 case("no loop");
                 continue;
             }
-            frame_kept(&s, &to.at(0).into());
+            frame_kept(&s, &to.at(0).into(), &[&to, &end, &words_end]);
             let first = skipped + 24 + ((remainder + skipped) & 4);
             holds(&end_of_words.eq(to.address() + &words_at), &[], "the end of the words");
             let rest = [(A5, (&end_of_words).into()), (A3, 31.into()), (A1, (&pattern).into())];
@@ -269,7 +270,7 @@ fn prove_memset(code: &Code) -> Statement {
     ex.places = vec![(now.clone(), here.at(0))];
     let start = [&fixed[..], &[(A4, (&now).into()), (A0, returns.clone())]].concat();
     for s in ex.run(inside(test, &start, vec![(&left & 3u64).eq(0)])) {
-        frame_kept(&s, &returns);
+        frame_kept(&s, &returns, &[&here]);
         let written = all_set(&s, &here);
         if s.pc == RETURN {
             returned_writing(&s, &[]);

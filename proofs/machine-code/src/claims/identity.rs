@@ -283,6 +283,8 @@ impl EmptyArgs<'_> {
     fn at_head(&mut self, s: &State, k: &Bv) {
         heap_kept(s);
         let first = self.arrival.get_or_insert_with(|| s.clone());
+        let in_use = |s: &State| s.notes.live.iter().map(|(b, _)| b.clone()).collect::<Vec<_>>();
+        assert!(in_use(s) == in_use(first), "an output leaves no memory in use");
         let Value::At(sp) = first.regs[SP].clone() else { panic!("a frame") };
         let word = |s: &State, o: i64| s.word(&sp.plus(o));
         assert!(s.regs[SP].same(&sp) && s.regs[S2].same(out(0)));

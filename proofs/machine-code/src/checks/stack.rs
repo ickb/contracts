@@ -133,7 +133,7 @@ struct Control {
 
 /// `_start` puts `sp` lower before it calls `main`: lui t0, n; add sp, sp, t0. The arguments it gives up are unused.
 const START: &[u8] = &[0x02, 0x45, 0x2c, 0x00, 0x01, 0x46];
-const CONTROLS: [Control; 8] = [
+const CONTROLS: [Control; 9] = [
     Control {
         at: 0x12908,
         bytes: (START, &[0xb7, 0xd2, 0xc9, 0xff, 0x16, 0x91]),
@@ -181,6 +181,13 @@ const CONTROLS: [Control; 8] = [
         bytes: (&[0x22, 0xe8], &[0x22, 0xec]),
         what: "sd s0, 16(sp) to 24(sp): over the return address",
         refused: Some("a jump to an unknown place"),
+        hits_heap: false,
+    },
+    Control {
+        at: 0x12a76,
+        bytes: (&[0xa2, 0xe8], &[0x22, 0xe5]),
+        what: "sd s0, 80(sp) to 136(sp): over the return address of the caller",
+        refused: Some("a store into the frame of the caller"),
         hits_heap: false,
     },
     Control {
