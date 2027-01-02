@@ -69,9 +69,9 @@ The first build compiles z3 from its source, which takes about six minutes on 24
 ```text
 memcpy, memset, memcmp and memmove stand in for their code only at lengths that are proven
 the 64 bytes of hash constants in writable memory: no proven code writes there
-47 of 47 statements proven, in 120019 steps
-16 of 16 controls caught by the proofs and confirmed in ckb-vm
-97 of 97 jobs passed
+49 of 49 statements proven, in 104010 steps
+19 of 19 controls caught by the proofs and confirmed in ckb-vm
+105 of 105 jobs passed
 ```
 
 Above that stands a table of the instructions that ran in the proof of each statement. `cargo run --release -- list` names the jobs. A part of a name runs only the jobs it matches and shows what they found, so this proves the balance equation in under a minute:
