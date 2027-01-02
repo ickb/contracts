@@ -27,6 +27,8 @@ A test runs a script on some inputs. A proof here covers all of them: it takes t
 | compare, move | `memcmp`, `memmove` | [`c_routines.rs`](src/claims/c_routines.rs) | the lengths the scripts use |
 | a panic ends with exit code -1 | `panic`, `panic_fmt`, `handle_alloc_error` | [`stops.rs`](src/claims/stops.rs) | |
 
+The stack stays clear of the heap: from the bytes, it takes at most 3,296 bytes in iCKB Logic, 6,656 in Limit Order, 2,080 in Owned Owner. There is room for 3.5 million ([`stack.rs`](src/engine/stack.rs)). The deepest runs of the test suite come within 512, 144 and 400 bytes of that.
+
 The proofs run every instruction of the three `main` functions but 30. Those belong to overflow and bounds checks that no path reaches. Exit codes come in the order of the source. Each syscall asks for the cell, field and offset the source asks for.
 
 Three details differ from what a reader of the source may expect:
@@ -40,9 +42,9 @@ Three details differ from what a reader of the source may expect:
 **Assumed:**
 
 - The solver, the executor and the statements themselves are right. The checks below test the executor. The statements are there to read.
-- The VM runs RISC-V instructions as specified. The checks cover VM versions 1 and 2 of ckb-vm 0.24.15, no later ones.
+- The VM runs RISC-V instructions as specified. The checks run version 1 of ckb-vm 0.24.15, the one these scripts run on. Those of the stack and of fused instructions cover version 2 as well.
 - The node answers a hash with 32 bytes and a capacity with 8. Its scripts are valid molecule. A script longer than 256 bytes takes a second call, which gives the rest of the same script. All else it says may be anything.
-- A script starts with its `.bss` zeroed. Nothing changes its code or constants. Its stack doesn't grow into the heap.
+- A script starts with its `.bss` zeroed. Nothing changes its code or constants. No store to an address computed while running hits a return address on the stack.
 
 **Argued by hand**, each step being proven but not the sentence that joins them:
 
@@ -50,7 +52,7 @@ Three details differ from what a reader of the source may expect:
 - In `memcpy` and `memset`, the bytes written before the loop, by its turns and after it lie end to end.
 - The steps of the division add up to `quotient * divisor + rest = dividend`.
 
-**Left out:** the text a panic prints, other uses of `memmove`, cycle limits and stack depth.
+**Left out:** the text a panic prints, other uses of `memmove` and cycle limits.
 
 **Not true:** blocks of up to 64 bytes aren't aligned as asked. The small heap starts 2 bytes past a multiple of 8, so a list of 24 or 48 bytes that asks for 8 lies at such an address. Rust forbids that. ckb-vm loads and stores at any address. The proofs run the code that uses these lists at every address, so it changes nothing in these binaries.
 
@@ -71,7 +73,7 @@ memcpy, memset, memcmp and memmove stand in for their code only at lengths that 
 the 64 bytes of hash constants in writable memory: no proven code writes there
 49 of 49 statements proven, in 104010 steps
 19 of 19 controls caught by the proofs and confirmed in ckb-vm
-105 of 105 jobs passed
+109 of 109 jobs passed
 ```
 
 Above that stands a table of the instructions that ran in the proof of each statement. `cargo run --release -- list` names the jobs. A part of a name runs only the jobs it matches and shows what they found, so this proves the balance equation in under a minute:
@@ -90,7 +92,9 @@ cargo run --release -- "control 0"
 
 This one makes the fee above the soft cap an eleventh instead of a tenth.
 
-The tools have checks of their own, against ckb-vm with its assembly engine and its interpreter: each distinct instruction of the scripts ([`executor.rs`](src/checks/executor.rs)), whole functions on random inputs ([`functions.rs`](src/checks/functions.rs), [`maps.rs`](src/checks/maps.rs), [`allocator.rs`](src/checks/allocator.rs)), plus each group of instructions ckb-vm runs as one ([`fusion.rs`](src/checks/fusion.rs)). The last one is a proof too: some such groups give another result than their instructions, but these scripts hold none of those.
+The tools have checks of their own against ckb-vm, with its assembly engine and, but for the maps and the allocator, its interpreter too: each distinct instruction of the scripts ([`executor.rs`](src/checks/executor.rs)), whole functions on random inputs ([`functions.rs`](src/checks/functions.rs), [`maps.rs`](src/checks/maps.rs), [`allocator.rs`](src/checks/allocator.rs)), plus each group of instructions ckb-vm runs as one ([`fusion.rs`](src/checks/fusion.rs)). The last one is a proof too: some such groups give another result than their instructions, but these scripts hold none of those.
+
+The [stack check](src/checks/stack.rs) has eight controls: copies of Limit Order with a frame too large, one that just fits, a function that calls itself and others that leave the bound unknown. `cargo run --release -- "check stack"` shows each with what ckb-vm makes of it.
 
 ## Where the Functions Are
 

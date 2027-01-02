@@ -29,6 +29,9 @@ impl Failure {
     }
 }
 
+/// Milliseconds for a question to the solver: far more than it needs, so a busy machine doesn't end a proof.
+const LIMIT: u32 = 600_000;
+
 pub enum Verdict {
     Proven,
     Counterexample(Model),
@@ -37,7 +40,7 @@ pub enum Verdict {
 
 /// Does the goal follow from what is given, for all values?
 pub fn check(goal: &Bool, given: &[Bool]) -> Verdict {
-    check_within(goal, given, 60_000)
+    check_within(goal, given, LIMIT)
 }
 
 fn check_within(goal: &Bool, given: &[Bool], limit: u32) -> Verdict {
@@ -68,7 +71,7 @@ fn about_integers(c: &Bool) -> bool {
 
 /// given => goal for all values, or the proof fails here.
 pub fn holds(goal: &Bool, given: &[Bool], what: impl Display) {
-    holds_within(goal, given, what, 60_000);
+    holds_within(goal, given, what, LIMIT);
 }
 
 pub fn holds_within(goal: &Bool, given: &[Bool], what: impl Display, limit: u32) {
