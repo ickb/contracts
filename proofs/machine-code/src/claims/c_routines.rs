@@ -28,19 +28,26 @@ struct Routines {
     shift: Exec,
 }
 
-fn routines(files: &Files) -> Routines {
+/// One script for all three: their routines are the same.
+pub fn shared(files: &Files) -> Code {
     let codes = SCRIPTS.map(|script| Code::new(files, script));
     let [first, others @ ..] = codes.each_ref().map(|c| {
         let n = c.at.after_memmove - c.at.memset;
         c.elf.constant(c.at.memset, n as usize).unwrap()
     });
     assert!(others.iter().all(|bytes| *bytes == first), "the same bytes in the three scripts");
+    let [code, ..] = codes;
+    code
+}
+
+fn routines(files: &Files) -> Routines {
+    let code = shared(files);
     let ex = || {
-        let mut ex = codes[0].exec();
+        let mut ex = code.exec();
         ex.max_steps = 1 << 20;
         ex
     };
-    Routines { at: codes[0].at, copy: ex(), fill: ex(), compare: ex(), shift: ex() }
+    Routines { at: code.at, copy: ex(), fill: ex(), compare: ex(), shift: ex() }
 }
 
 fn unknown_bytes(name: &str, n: usize) -> Vec<Bv> {

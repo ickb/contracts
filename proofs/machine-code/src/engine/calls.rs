@@ -11,6 +11,9 @@ pub enum Routine {
     Memmove,
 }
 
+/// The length of a call in a proof that doesn't know it. claims/any_length.rs proves every length at once.
+pub const ANY_LENGTH: u64 = u64::MAX;
+
 type States<N> = Vec<State<N>>;
 
 /// Back from a call with these results. Every other register the function may change holds anything.
