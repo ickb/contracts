@@ -180,6 +180,36 @@ impl Vm {
         end
     }
 
+    /// Runs the script from its entry point to its end, as a node does, and shows each address and the `sp` there.
+    /// The exit code, or why there is none.
+    pub fn whole(&mut self, answers: &[Answer], mut seen: impl FnMut(u64, u64)) -> Result<i8, String> {
+        *self.node.lock().unwrap() = Node { answers: answers.to_vec().into(), seen: vec![] };
+        let decoder = &mut self.decoder;
+        let end = match &mut self.machine {
+            Machine::Assembly(m) => {
+                m.machine.set_running(true);
+                let mut end = Ok(());
+                while end.is_ok() && m.machine.running() {
+                    seen(*m.machine.pc(), m.machine.registers()[2]);
+                    let slot = calculate_slot(*m.machine.pc());
+                    end = m.step(decoder);
+                    m.machine.inner_mut().traces[slot].address = u64::MAX; // as in `run`
+                }
+                end.map(|_| m.machine.exit_code())
+            }
+            Machine::Interpreter(m) => {
+                m.set_running(true);
+                let mut end = Ok(());
+                while end.is_ok() && m.running() {
+                    seen(*m.pc(), m.registers()[2]);
+                    end = m.step(decoder);
+                }
+                end.map(|_| m.exit_code())
+            }
+        };
+        end.map_err(|e| format!("{e:?}"))
+    }
+
     /// Writes and reads memory without running anything.
     pub fn peek(&mut self, writes: Vec<(u64, Vec<u8>)>, reads: Vec<(u64, usize)>) -> Vec<Vec<u8>> {
         self.run(&Run { writes, reads, ..Default::default() }).memory

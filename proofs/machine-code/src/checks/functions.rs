@@ -497,6 +497,13 @@ impl ScriptData {
     }
 }
 
+// What the heap has room for: one block of 2^18 bytes is the largest. The script takes 53 bytes more than its args.
+/// For this script, and for a lock with its code, a copy of the args and their length lies next to it. Above this length
+/// of args both need the largest block.
+const LONGEST_COPIED: usize = (1 << 17) - 4;
+/// Above this one the script alone doesn't fit.
+const LONGEST_LOADED: usize = (1 << 18) - 53;
+
 /// has_empty_args of one of the scripts, for this script and the locks of the outputs.
 pub struct EmptyArgs<const SCRIPT: usize>;
 
@@ -529,6 +536,7 @@ impl<const N: usize> Subject for EmptyArgs<N> {
     fn run(&self, (own, locks): &(ScriptData, Vec<ScriptData>)) -> Run {
         let mut run = call(Self::SCRIPT, Self::SCRIPT.functions().has_empty_args, &[OUT]);
         run.reads = vec![(OUT, 9)];
+        run.steps = 1 << 24; // long args take a million
         for s in [own].into_iter().chain(locks) {
             // what doesn't fit in the first 256 bytes comes with a second call
             let data = s.molecule();
@@ -542,14 +550,176 @@ impl<const N: usize> Subject for EmptyArgs<N> {
         run
     }
 
+    fn refusals(&self) -> Vec<u64> {
+        let at = Self::SCRIPT.functions();
+        vec![at.panic, at.panic_fmt, at.out_of_memory]
+    }
+
     fn wanted(&self, (own, locks): &(ScriptData, Vec<ScriptData>)) -> Option<Vec<u8>> {
-        let taken = locks.iter().any(|l| (l.0, l.1) == (own.0, own.1) && !l.2.is_empty());
-        Some(vec![5, 0, 0, 0, 0, 0, 0, 0, (own.2.is_empty() && !taken) as u8])
+        let same = |l: &ScriptData| (l.0, l.1) == (own.0, own.1);
+        // it looks at one script after the other, up to the first that decides
+        for (i, l) in [own].into_iter().chain(locks).enumerate() {
+            if l.2.len() > if same(l) { LONGEST_COPIED } else { LONGEST_LOADED } {
+                return None;
+            }
+            if same(l) && !l.2.is_empty() && (i == 0 || own.2.is_empty()) {
+                return Some(vec![5, 0, 0, 0, 0, 0, 0, 0, 0]);
+            }
+        }
+        Some(vec![5, 0, 0, 0, 0, 0, 0, 0, 1])
     }
 
     fn got(&self, end: &End) -> Vec<u8> {
         end.memory[0].clone()
     }
+}
+
+// --- memcpy and memset -----------------------------------------------------------------------------------------------
+
+// free memory with room for the longest args
+const FROM: u64 = 0x10_0000;
+const TO: u64 = 0x20_0000;
+/// So many bytes before and behind the destination have to stay as they were.
+const AROUND: u64 = 16;
+
+/// Where the bytes go and come from, next to a multiple of 8, and how many.
+type Bytes = (u64, u64, usize);
+
+fn draw_bytes(r: &mut Random) -> Bytes {
+    (r.below(8), r.below(8), r.below(120) as usize)
+}
+
+/// A call that writes `n` bytes, with what it returns and the memory around them.
+fn writes(f: u64, (to, _, n): &Bytes, second: u64) -> Run {
+    let mut run = call(Script::IckbLogic, f, &[TO + to, second, *n as u64]);
+    let all = *n + 2 * AROUND as usize;
+    run.writes = vec![(TO + to - AROUND, vec![0xee; all])];
+    run.reads = vec![(TO + to - AROUND, all)];
+    run.steps = 1 << 24;
+    run
+}
+
+fn written((to, _, _): &Bytes, bytes: Vec<u8>) -> Option<Vec<u8>> {
+    let around = [0xee; AROUND as usize];
+    Some([&(TO + to).to_le_bytes()[..], &around, &bytes, &around].concat())
+}
+
+fn what_it_wrote(end: &End) -> Vec<u8> {
+    [&end.regs[10].to_le_bytes()[..], &end.memory[0]].concat()
+}
+
+pub struct Copy;
+
+impl Copy {
+    /// No two stretches of 8 bytes that are near each other are equal.
+    fn source(n: usize) -> Vec<u8> {
+        (0..n).map(|i| (i * 7 + i / 251) as u8).collect()
+    }
+}
+
+impl Subject for Copy {
+    type Input = Bytes;
+    const SCRIPT: Script = Script::IckbLogic;
+
+    fn draw(&self, r: &mut Random) -> Bytes {
+        draw_bytes(r)
+    }
+
+    fn run(&self, x: &Bytes) -> Run {
+        let mut run = writes(Self::SCRIPT.functions().memcpy, x, FROM + x.1);
+        run.writes.push((FROM + x.1, Copy::source(x.2)));
+        run
+    }
+
+    fn wanted(&self, x: &Bytes) -> Option<Vec<u8>> {
+        written(x, Copy::source(x.2))
+    }
+
+    fn got(&self, end: &End) -> Vec<u8> {
+        what_it_wrote(end)
+    }
+}
+
+/// The second number is the byte here.
+pub struct Fill;
+
+impl Subject for Fill {
+    type Input = Bytes;
+    const SCRIPT: Script = Script::IckbLogic;
+
+    fn draw(&self, r: &mut Random) -> Bytes {
+        draw_bytes(r)
+    }
+
+    fn run(&self, x: &Bytes) -> Run {
+        // only the lowest byte counts
+        writes(Self::SCRIPT.functions().memset, x, 0xabcd_ef00 + x.1)
+    }
+
+    fn wanted(&self, x: &Bytes) -> Option<Vec<u8>> {
+        written(x, vec![x.1 as u8; x.2])
+    }
+
+    fn got(&self, end: &End) -> Vec<u8> {
+        what_it_wrote(end)
+    }
+}
+
+/// The places where the code takes another way as the args grow, from both sides: the first read is full, a script or
+/// its args need a larger block, the memory runs out. In between nothing but the turns of memcpy and memset changes.
+fn lengths_of_args() -> Vec<usize> {
+    let blocks = (6..20).flat_map(|k| [53, 4].map(|rest| (1usize << k) - rest));
+    let edges = blocks.chain([203, 300, 596_000]);
+    edges.flat_map(|n| n - 1..=n + 2).chain(0..10).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+}
+
+pub const LENGTH_PARTS: usize = 4;
+
+/// The functions whose proofs leave a length unknown, at known lengths.
+pub fn check_lengths(files: &Files, part: usize) -> Report {
+    let mut wrong = vec![];
+    let lengths = lengths_of_args();
+    let Some(script) = part.checked_sub(1) else {
+        // all short lengths at all addresses, then the long ones
+        let short = (0..8).flat_map(|to| (0..8).flat_map(move |from| (0..140).map(move |n| (to, from, n))));
+        let long = lengths
+            .iter()
+            .filter(|n| **n >= 140)
+            .flat_map(|n| [(0, 0), (4, 4), (1, 0), (2, 3), (7, 1)].map(|(to, from)| (to, from, *n)));
+        let inputs: Vec<Bytes> = short.chain(long).collect();
+        wrong.extend(wrong_inputs(&Copy, files, &inputs).iter().map(|w| format!("memcpy: {:?}", w.input)));
+        wrong.extend(wrong_inputs(&Fill, files, &inputs).iter().map(|w| format!("memset: {:?}", w.input)));
+        return Report::new(
+            format!("memcpy and memset: {} lengths and addresses each, in both engines", inputs.len()),
+            wrong,
+        );
+    };
+    let mut inputs = vec![];
+    for n in &lengths {
+        let (none, some) = (ScriptData([7; 32], 1, vec![]), ScriptData([7; 32], 1, vec![9; *n]));
+        let other = ScriptData([7; 32], 0, vec![9; *n]);
+        inputs.extend([
+            (some.clone(), vec![]),
+            (none.clone(), vec![some.clone()]),
+            (none.clone(), vec![other.clone()]),
+            // the memory of one lock is free again for the next
+            (none.clone(), vec![other.clone(), none.clone(), other.clone(), some]),
+        ]);
+    }
+    fn one<const N: usize>(files: &Files, inputs: &[(ScriptData, Vec<ScriptData>)]) -> Vec<String> {
+        // each on a new machine: a panic leaves the heap as it is
+        let wrong = inputs.iter().filter(|x| !wrong_inputs(&EmptyArgs::<N>, files, std::slice::from_ref(x)).is_empty());
+        let show = |s: &ScriptData| format!("hash type {} with {} bytes", s.1, s.2.len());
+        wrong.map(|(own, locks)| format!("{}, {:?}", show(own), locks.iter().map(show).collect::<Vec<_>>())).collect()
+    }
+    wrong.extend([one::<0>, one::<1>, one::<2>][script](files, &inputs));
+    let text = format!(
+        "{}: has_empty_args at {} lengths of args, up to {LONGEST_COPIED} bytes on this script or its code and {LONGEST_LOADED} on \
+        other locks, above that a panic",
+        SCRIPTS[script],
+        lengths.len()
+    );
+    Report::new(text, wrong)
 }
 
 pub fn check(files: &Files, runs: usize) -> Report {

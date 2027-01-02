@@ -18,7 +18,7 @@ Long runs, best in `--release`:
 
 - More fuzz cases: set `ICKB_FUZZ_CASES` and `ICKB_FUZZ_SEED`. `ICKB_FUZZ_CASE_SEED` replays one case from the seed a failure prints.
 - The exhaustive search: `ICKB_EXHAUSTIVE_SHARD=i/n cargo test --locked --release -- --ignored exhaustive_small_scope`, one process per shard.
-- The chain replay: fetch fixtures with `cargo run --locked --release --manifest-path mainnet/Cargo.toml -- fetch ../build/release <dir>`, then `ICKB_MAINNET_FIXTURES=<dir>/fixtures.txt cargo test --locked --release -- --ignored mainnet`.
+- The chain replay: fetch fixtures with `cargo run --locked --release --manifest-path mainnet/Cargo.toml -- fetch ../build/release <dir>`, then `ICKB_MAINNET_FIXTURES=<dir>/fixtures.txt cargo test --locked --release -- --ignored mainnet`. For testnet, add `https://testnet.ckbapp.dev/` at the end of the fetch command.
 - Instruction coverage of the deployed binaries: `coverage/run.sh <work_dir>`, see [`coverage/README.md`](coverage/README.md).
 - The Lean model of the [chain proof](../../proofs/chain/README.md) against the deployed binaries: `../../proofs/chain/run.sh compare`.
 

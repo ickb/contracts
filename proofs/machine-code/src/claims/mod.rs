@@ -1,5 +1,6 @@
 //! The proofs, a file for each part of the scripts.
 pub mod allocator;
+pub mod any_length;
 pub mod c_routines;
 pub mod division;
 pub mod ickb_cells;
@@ -63,6 +64,8 @@ pub fn proofs() -> Vec<Proof> {
         Box::new(|files, part| c_routines::prove(files, part, c_routines::PARTS)),
     );
     add("c_routines moves", &["moves"], 1, Box::new(|files, _| c_routines::prove_moves(files)));
+    let any = ["memcpy_any", "memset_any"];
+    add("c_routines any length", &any, 1, Box::new(|files, _| any_length::prove(files)));
     let searches = ["u64_search", "metapoint_search_limit_order", "metapoint_search_owned_owner"];
     add("map_search", &searches, 1, Box::new(|files, _| map_search::prove(files)));
     add("ickb_totals", &["ickb_main"], 1, Box::new(|files, _| ickb_totals::prove(files)));

@@ -198,6 +198,17 @@ impl<N: Clone + Default> State<N> {
             Content { forgotten: Some(Block::new(format!("freed#{}", ex.fresh))), ..Default::default() };
     }
 
+    /// From this place on, the block holds anything.
+    pub fn forget_from(&mut self, ex: &mut Exec<N>, p: &Place)
+    where
+        N: 'static,
+    {
+        let mut kept = self.content(&p.block).cells.clone();
+        kept.retain(|o, _| *o < p.offset);
+        self.forget(ex, &p.block);
+        self.content(&p.block).cells = kept;
+    }
+
     /// The offsets of this block somebody wrote to.
     pub fn written(&self, block: &Block) -> BTreeSet<i64> {
         self.memory.get(block).map(|m| m.cells.keys().copied().collect()).unwrap_or_default()

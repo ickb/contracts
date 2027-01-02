@@ -6,7 +6,7 @@ use super::functions::*;
 use super::random::Random;
 use super::{allocator, maps};
 use crate::claims;
-use crate::engine::{Elf, Files, Script, Statement};
+use crate::engine::{Code, Elf, Files, Script, Statement};
 use Script::*;
 
 type Confirm = fn(&Files, &Files, u64, Option<&Model>) -> Result<String, String>;
@@ -71,7 +71,7 @@ fn allocator_sample(files: &Files) -> Vec<Statement> {
     claims::allocator::prove(files, IckbLogic, 0, 1, 4000)
 }
 
-pub const CONTROLS: [Control; 16] = [
+pub const CONTROLS: [Control; 19] = [
     Control {
         script: IckbLogic,
         at: 0x153d4,
@@ -188,6 +188,33 @@ pub const CONTROLS: [Control; 16] = [
         prove: |files| claims::identity::prove(files, IckbLogic),
         statement: "empty_args_ickb_logic",
         confirm: |c, d, seed, m| function(EmptyArgs::<0>, c, d, seed, m),
+    },
+    Control {
+        script: IckbLogic,
+        at: 0x1663c,
+        bytes: (&[0x93, 0x82, 0x09, 0xf0], &[0x93, 0x82, 0xf9, 0xef]),
+        what: "addi t0, s3, -256 to -257: room for the second part of a long lock",
+        prove: |files| claims::identity::prove(files, IckbLogic),
+        statement: "empty_args_ickb_logic",
+        confirm: |c, d, seed, m| function(EmptyArgs::<0>, c, d, seed, m),
+    },
+    Control {
+        script: IckbLogic,
+        at: 0x16aae,
+        bytes: (&[0xc1, 0x06], &[0xa1, 0x06]),
+        what: "addi a3, a3, 16 to 8: how far a turn of memcpy moves on",
+        prove: |files| claims::any_length::prove_one(&Code::new(files, IckbLogic)),
+        statement: "memcpy_any",
+        confirm: |c, d, seed, m| function(Copy, c, d, seed, m),
+    },
+    Control {
+        script: IckbLogic,
+        at: 0x16a58,
+        bytes: (&[0x13, 0x07, 0x07, 0x02], &[0x13, 0x07, 0x87, 0x02]),
+        what: "addi a4, a4, 32 to 40: how far a turn of memset moves on",
+        prove: |files| claims::any_length::prove_one(&Code::new(files, IckbLogic)),
+        statement: "memset_any",
+        confirm: |c, d, seed, m| function(Fill, c, d, seed, m),
     },
     Control {
         script: IckbLogic,

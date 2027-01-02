@@ -61,7 +61,15 @@ fn jobs() -> Vec<Job> {
         check(format!("fusion {script}"), Box::new(move |files| checks::fusion::check_script(files, script)));
     }
     check("fusion controls".into(), Box::new(|_| checks::fusion::check_controls()));
+    for script in SCRIPTS {
+        check(format!("stack {script}"), Box::new(move |files| checks::stack::check(files, script)));
+    }
+    check("stack controls".into(), Box::new(checks::stack::check_controls));
     check("functions".into(), Box::new(|files| checks::functions::check(files, 20_000)));
+    for part in 0..checks::functions::LENGTH_PARTS {
+        let name = format!("lengths, part {} of {}", part + 1, checks::functions::LENGTH_PARTS);
+        check(name, Box::new(move |files| checks::functions::check_lengths(files, part)));
+    }
     check("maps".into(), Box::new(|files| checks::maps::check(files, 150)));
     check("allocator".into(), Box::new(|files| checks::allocator::check(files, 100_000)));
     for n in 0..CONTROLS.len() {
@@ -192,6 +200,7 @@ fn main() {
             serde_json::to_writer(std::io::stdout(), &run_job(job, &files)).expect("a reader");
             true
         }
+        ["trace", directory, ref tests @ ..] => checks::stack_trace::trace(directory, tests),
         ["symbols", directory] => summary::print_symbols(directory),
         [words] => {
             let chosen: Vec<Job> = jobs.into_iter().filter(|job| job.name.contains(words)).collect();
@@ -207,7 +216,10 @@ fn main() {
                 })
         }
         _ => {
-            eprintln!("usage: cargo run --release [-- list | <part of a job's name> | symbols <directory>]");
+            eprintln!(
+                "usage: cargo run --release [-- list | <part of a job's name> | symbols <directory>\
+                 | trace <directory> [<arguments of cargo test>..]]"
+            );
             false
         }
     };
